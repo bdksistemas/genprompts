@@ -8,7 +8,7 @@ export const skip = testUrl ? false : "Define DATABASE_URL_TEST (base de pruebas
 // Orden inverso a las claves foráneas (todas RESTRICT).
 const tables = [
   "cost_entries", "job_events", "takes", "job_outputs", "provider_tasks", "image_variants", "jobs", "quotes",
-  "sim_provider_tasks", "worker_heartbeats", "images", "assets", "projects", "brands"
+  "sim_provider_tasks", "provider_uploads", "worker_heartbeats", "images", "assets", "projects", "brands"
 ];
 
 export async function openTestDb() {

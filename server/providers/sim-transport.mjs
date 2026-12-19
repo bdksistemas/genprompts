@@ -10,7 +10,7 @@ import { makeSimPng } from "./sim-png.mjs";
 // Escenario por directiva en el prompt: [[sim:nombre]] o [[sim:nombre:arg]]. Sin directiva, camino feliz.
 //   Envío : http_400 http_401 http_402 http_429 http_500 http_502 connection_refused malformed_200 ok_without_task_id
 //           lose_response_accepted lose_response_not_accepted
-//   Tarea : delay:N stuck vocab_a vocab_b unknown_status remote_failed_with_cost remote_failed_no_cost
+//   Tarea : delay:N stuck vocab_a vocab_b unknown_status remote_failed_with_cost remote_failed_no_cost remote_failed_zero_cost
 //           completed_no_images (en video: sin videos) partial:2of4 (solo imagen) url_expired_then_fresh url_expired_forever task_404
 const directive = /\[\[sim:([a-z0-9_]+)(?::([a-z0-9]+))?\]\]/i;
 const simHost = "https://sim.invalid";
@@ -141,10 +141,11 @@ export function createSimTransport({ pool }) {
       return wrap({ status: vocabA ? (polls === 1 ? "submitted" : "in_progress") : polls === 1 ? "pending" : "processing", progress: 10 });
     }
 
-    if (name === "remote_failed_with_cost" || name === "remote_failed_no_cost") {
+    if (name === "remote_failed_with_cost" || name === "remote_failed_no_cost" || name === "remote_failed_zero_cost") {
       return wrap({
         status: "failed",
         ...(name === "remote_failed_with_cost" ? { cost: 0.02, credits_cost: 0.2 } : {}),
+        ...(name === "remote_failed_zero_cost" ? { cost: 0, credits_cost: 0 } : {}),
         error: { code: 500, message: "Falló la generación (simulado).", type: "server_error" }
       });
     }
@@ -206,5 +207,6 @@ export function createSimTransport({ pool }) {
   // Las referencias no salen del equipo en modo simulado: se les da una URL ficticia.
   const referenceUrl = (assetId) => `${simHost}/ref/${assetId}`;
 
-  return { name: "apimart", mode: "sim", calls, submit, getTask, download, referenceUrl };
+  // costUnit "usd": el simulador reporta cost en USD (ficticio); creditUsd no aplica.
+  return { name: "apimart", mode: "sim", costUnit: "usd", creditUsd: null, calls, submit, getTask, download, referenceUrl };
 }

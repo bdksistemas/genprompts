@@ -77,8 +77,9 @@ function flattenUrls(value) {
   return Array.isArray(value) ? value.flatMap(flattenUrls) : [];
 }
 
+// Solo números finitos o decimales en texto simples: "" , "  ", "0x10" o "1e3" NO son cero, son desconocido (null).
 function numberOrNull(value) {
-  const number = typeof value === "string" ? Number(value) : value;
+  const number = typeof value === "string" ? (/^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : Number.NaN) : value;
   return typeof number === "number" && Number.isFinite(number) && number >= 0 ? number : null;
 }
 

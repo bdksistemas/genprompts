@@ -4,6 +4,34 @@ Fecha: 2026-08-08
 
 > Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
 
+## 2026-12-19 · Transporte real a APIMart (solo imagen): IMPLEMENTADO, sin validar con saldo real (sin commit)
+
+Plan `docs/superpowers/plans/2026-12-19-transporte-real-imagen.md` (Tareas 0-11 hechas; **Tarea 12, validación real con saldo, pendiente y es del usuario**). Ledger con rulings y menores diferidos: `docs/superpowers/plans/2026-12-19-transporte-real-imagen.ledger.md`. `npm run check` 73 archivos, `npm test` 250/250 (antes 154).
+
+Qué hay:
+- `server/providers/apimart-live.mjs`: proveedor real (mismo contrato que el simulador). `submit` = un POST, sin reintentos ni redirecciones, `Idempotency-Key` = id del trabajo, cuerpo ≤ 1 MB, timeout 55 s; `getTask`; `download` solo https, hosts de `APIMART_RESULT_HOSTS` en cada salto (≤ 3), sin `Authorization`, DNS validado (`net-guard.mjs`); `referenceUrl` sube a `/v1/uploads/images?retention_days=3` con caché por sha256 (migración **007** `provider_uploads`, aplicada SOLO a local/pruebas; **no** al servidor) y 2 reintentos solo red/5xx.
+- `server/live-guard.mjs`: con `ENABLE_LIVE_GENERATION=true` servidor y worker no arrancan sin `APIMART_API_KEY`, `APP_PASSWORD` (≥ 12, distinta del ejemplo), `TRUSTED_PROXY` explícito, `DB_*` ni con unidad inválida. `server/client-ip.mjs` + `TRUSTED_PROXY` cierran **#4**.
+- Cierra **#5**: `APIMART_COST_UNIT` (`unverified` por omisión): nada se liquida con el costo remoto salvo fallo/cancelación con costo exactamente 0; lo demás queda `unconfirmed` con atención (que la descarga ya no borra). `usd` y `credits` (× `APIMART_CREDIT_USD`) liquidan; una tarea completada con costo 0 nunca se liquida como gratis.
+- Cotización en `live`: 422 si el modelo no tiene `livePermitted` (solo `gpt-image-2`; todo el video se niega), si el ID remoto no está verificado (salvo `APIMART_UNVERIFIED_OK`), o si una referencia es SIMULADA. El worker ya no sondea ni descarga trabajos de otro modo (los marca y pospone); conciliar un trabajo de otro modo da 409.
+- Ficha oficial releída (Tarea 0): el adaptador coincide, sin cambios. Detalles en `docs/proveedores.md`.
+- Revisión de Fable (solo lectura): 0 Critical, 4 Important (3 corregidos con TDD en `tests/live-review.test.mjs`; #4 queda como ruling), 9 menores diferidos en el ledger.
+
+Para decidir / pendiente:
+- **Topes en live**: mientras no haya tarifa `live`, la reserva es la cota que escribe el operador; con una cota baja el gasto real podría superar los topes 2/10/20 USD. Decisión tuya: exigir una cota mínima por imagen o fijar una tarifa `live` tras la validación.
+- **Tarea 12** (tú, presente): clave APIMart dedicada con saldo bajo en `.env`, `ENABLE_LIVE_GENERATION=true`, `APP_PASSWORD` fuerte, `TRUSTED_PROXY=false`, `APIMART_COST_UNIT=unverified`, `APIMART_UNVERIFIED_OK=gpt-image-2-official`, `APIMART_RESULT_HOSTS` vacío; correr en local contra la base local (la 007 se aplica al arrancar con `DB_*` locales). La primera descarga falla a propósito con «host no permitido»; anotar el host y la forma de `cost`/`credits_cost`.
+- Sin validar contra APIMart real: host del CDN, unidad de `cost`/`credits_cost`, tarea `failed`, aceptación de `Idempotency-Key`, forma de la subida, ID `gpt-image-2-official` (`remoteIdVerified` sigue en false).
+- Menores #5 y #7 de la revisión, **corregidos** el 2026-12-19 (pruebas en `tests/live-review.test.mjs`): errores TLS y `EREQUEST` ahora son «no enviado» (libera reserva); `expires_at` de la subida se acota a hoy + retención y detecta milisegundos. `npm test` 250/250. Ojo: si un antivirus intercepta TLS, la validación fallará limpio con `not_sent` (certificado no confiable); decidir entonces si la clave debe pasar por ese proxy (no se añadió `extraCa`).
+- Migración 007 al servidor: solo con permiso y respaldo. No hay commit ni push.
+- Nota de proceso: `npm run migrate` con el `.env` actual apunta al servidor (el sistema lo bloqueó); para la base local usar `DB_HOST=127.0.0.1 DB_PORT=3306 DB_USER=root DB_PASSWORD= DB_NAME=bdk_creative_studio`.
+
+## 2026-12-19 · Transporte real a APIMart (solo imagen): diseño y plan aprobados, sin código aún
+
+Decidido con el usuario: opción 1 (transporte real) y empezar **solo con imagen** (`gpt-image-2-official`); video después, modelo por modelo.
+- Diseño aprobado: `docs/superpowers/specs/2026-12-19-transporte-real-imagen-design.md` (incluye «Decisiones tras la revisión del constructor»: costo 0 libera reserva con unidad `unverified`, ID sin verificar da 422 salvo `APIMART_UNVERIFIED_OK`, subida de referencias con 2 reintentos, lista de hosts en cada redirección, `TRUSTED_PROXY` obligatorio solo en modo real, `APP_PASSWORD` ≥ 12).
+- Plan escrito (tareas 0-12): `docs/superpowers/plans/2026-12-19-transporte-real-imagen.md`. Pendiente que el usuario confirme que lo capta e iniciar la Tarea 0. Implementación en la sesión principal, sin commit/push hasta que lo pida.
+- Hallazgos de código para el plan: las pruebas bloquean `fetch` (el transporte usa `node:http`/`node:https` con `baseUrl` inyectable); el worker ya falla con `mode_mismatch`; faltan tarifas `live` (costo desconocido exige cota manual); no hay `APIMART_API_KEY` en `.env` (la validación real, Tarea 12, la hace el usuario con clave dedicada y saldo bajo).
+- Estado del repo: solo se añadieron el spec y el plan (docs) y esta nota; sin commit. `npm run check`/`npm test` sin cambios (57 archivos, 154/154).
+
 ## 2026-12-19 · Auditoría `/code-review high`: lotes A y B corregidos (sin commit)
 
 Hallazgos 1, 2, 3, 6, 7, 8 y 10 de la auditoría. Pruebas nuevas en `tests/review-fixes.test.mjs`.

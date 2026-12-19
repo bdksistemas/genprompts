@@ -4,7 +4,7 @@ import { adapterFor } from "./adapters/index.mjs";
 import { getModel } from "./catalog.mjs";
 import { releaseReserve, settleCharge } from "./costs.mjs";
 import { addEvent, inTx, transition } from "./jobs.mjs";
-import { fromDb, parseMoney } from "./money.mjs";
+import { fromDb, mul, parseMoney } from "./money.mjs";
 
 // Worker de trabajos. INVARIANTE: un trabajo hace como máximo UN envío (POST) al proveedor en toda su vida.
 // "Reintentar" siempre es una cotización y un trabajo nuevos. Ante la duda, "Envío por verificar": jamás reenviar.
@@ -28,7 +28,11 @@ const defaults = {
 };
 
 // Errores anteriores a escribir la solicitud: es seguro afirmar que NO se envió nada.
-const preSendCodes = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "CERT_HAS_EXPIRED", "DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE"]);
+const preSendCodes = new Set([
+  "ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "CERT_HAS_EXPIRED", "DEPTH_ZERO_SELF_SIGNED_CERT", "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "SELF_SIGNED_CERT_IN_CHAIN", "UNABLE_TO_GET_ISSUER_CERT_LOCALLY", "ERR_TLS_CERT_ALTNAME_INVALID", "CERT_NOT_YET_VALID",
+  "EREQUEST" // la petición ni siquiera se pudo armar (p. ej. clave con carácter inválido)
+]);
 const expiredStatuses = new Set([403, 404, 410]);
 const parse = (value, fallback = null) => (typeof value === "string" ? JSON.parse(value) : (value ?? fallback));
 const microsOf = (number) => BigInt(Math.round(number * 1e6));
@@ -137,10 +141,10 @@ export function createWorker({ pool, provider, storage, clock = { now: () => new
   }
 
   // ---------- ENVÍO ----------
-  async function failBeforeSend(job, code, now) {
+  async function failBeforeSend(job, code, now, detail = null) {
     await inTx(pool, async (c) => {
       const moved = await transition(c, job.id, "queued", "failed", {
-        actor: `worker:${workerId}`, type: code, set: { failure_code: code, finished_at: now, locked_by: null, locked_until: null }, now
+        actor: `worker:${workerId}`, type: code, detail, set: { failure_code: code, finished_at: now, locked_by: null, locked_until: null }, now
       });
       if (moved) {
         await releaseReserve(c, job, { evidence: `Sin envío: ${code}.`, now });
@@ -158,9 +162,18 @@ export function createWorker({ pool, provider, storage, clock = { now: () => new
     if (!model || model.status === "disabled" || !model.adapter) return failBeforeSend(job, "model_unavailable", now);
 
     const adapter = adapterFor(model);
-    const refs = model.kind === "video"
-      ? snapshot.refs.map((ref) => ({ role: ref.role, url: provider.referenceUrl(ref.assetId) }))
-      : snapshot.refs.map((ref) => provider.referenceUrl(ref.assetId));
+    // Subir las referencias NO es un cobro: si falla, el trabajo falla sin envío y se libera la reserva.
+    let refs;
+    try {
+      refs = [];
+      for (const ref of snapshot.refs) {
+        const url = await provider.referenceUrl(ref.assetId);
+        refs.push(model.kind === "video" ? { role: ref.role, url } : url);
+      }
+    } catch (error) {
+      if (error instanceof Crash) throw error;
+      return failBeforeSend(job, "reference_upload_failed", now, { message: String(error.message).slice(0, 300) });
+    }
     const body = adapter.buildRequest(model, snapshot.params, snapshot.prompt, refs);
     const taskRowId = randomUUID();
 
@@ -201,7 +214,7 @@ export function createWorker({ pool, provider, storage, clock = { now: () => new
     let reply = null;
     let outcome;
     try {
-      reply = await withTimeout(provider.submit(body), cfg.postTimeoutMs);
+      reply = await withTimeout(provider.submit(body, { idempotencyKey: job.id }), cfg.postTimeoutMs);
       outcome = adapter.parseSubmit(reply.httpStatus, reply.bodyText);
     } catch (error) {
       if (error instanceof Crash) {
@@ -273,24 +286,60 @@ export function createWorker({ pool, provider, storage, clock = { now: () => new
   }
 
   // ---------- SONDEO ----------
+  // Liquida el costo que reporta el proveedor según SU unidad (provider.costUnit):
+  //   usd        -> cost es USD: cargo real.
+  //   credits    -> credits_cost × creditUsd (USD por crédito).
+  //   unverified -> NO se liquida: la reserva se retiene y queda "sin confirmar", salvo un fallo/cancelación con costo
+  //                 exactamente 0 (0 vale igual en cualquier unidad y la ficha dice que un fallo se reembolsa).
+  // Devuelve true si el costo quedó resuelto (cargo o liberación) y false si quedó sin confirmar.
   async function settleRemoteCost(job, tasks, now) {
     const snapshot = parse(job.snapshot, {});
-    const reported = tasks.every((task) => task.remote_cost !== null && task.remote_cost !== undefined);
-    if (reported) {
-      const result = await settleCharge(
-        pool, job,
-        tasks.map((task) => ({ taskId: task.id, amountMicros: fromDb(String(task.remote_cost)), currency: snapshot.currency })),
-        { source: "provider_task", evidence: "Costo reportado por la tarea (unidad por verificar).", now }
-      );
+    const unit = provider.costUnit ?? "usd";
+    const known = (value) => value !== null && value !== undefined;
+    let charges = null;
+    let evidence = "";
+
+    // Un 0 en una tarea COMPLETADA no es creíble (campo aún sin poblar o cobro solo en la otra unidad): no se liquida como gratis.
+    const freeCompleted = (field) => tasks.some((task) => task.status === "completed" && Number(task[field]) === 0);
+
+    if (unit === "usd" && snapshot.currency === "USD" && tasks.every((task) => known(task.remote_cost)) && !freeCompleted("remote_cost")) {
+      charges = tasks.map((task) => ({ taskId: task.id, amountMicros: fromDb(String(task.remote_cost)), currency: snapshot.currency }));
+      evidence = "Costo reportado por la tarea (USD).";
+    } else if (unit === "credits" && snapshot.currency === "USD" && tasks.every((task) => known(task.remote_credits)) && !freeCompleted("remote_credits")) {
+      try {
+        const perCredit = parseMoney(String(provider.creditUsd ?? ""));
+        if (perCredit > 0n) {
+          charges = tasks.map((task) => ({ taskId: task.id, amountMicros: mul(microsOf(Number(task.remote_credits)), perCredit), currency: "USD" }));
+          evidence = `Créditos reportados por la tarea × ${provider.creditUsd} USD por crédito.`;
+        }
+      } catch {
+        // factor inválido: queda sin confirmar
+      }
+    }
+
+    if (charges) {
+      const result = await settleCharge(pool, job, charges, { source: "provider_task", evidence, now });
       if (result.overrun) {
         await addEvent(pool, job.id, { type: "cost_overrun", actor: `worker:${workerId}`, now });
       }
-    } else {
-      // Un fallo NO implica costo cero: la reserva se retiene hasta confirmarlo.
-      await pool.query("UPDATE jobs SET cost_state = 'unconfirmed', attention = 1, updated_at = ? WHERE id = ?", [now, job.id]);
-      await addEvent(pool, job.id, { type: "cost_unconfirmed", actor: `worker:${workerId}`, now });
+      return true;
     }
-    return reported;
+
+    const zeroRefund = unit === "unverified" && tasks.length > 0 && tasks.every((task) =>
+      ["failed", "cancelled"].includes(task.status) && known(task.remote_cost) && Number(task.remote_cost) === 0 && Number(task.remote_credits ?? 0) === 0
+    );
+    if (zeroRefund) {
+      await releaseReserve(pool, job, { evidence: "La tarea falló y el proveedor reporta costo 0 (unidad sin verificar: 0 vale en cualquier unidad).", now });
+      return true;
+    }
+
+    // Un fallo NO implica costo cero y una unidad sin verificar no libera nada: la reserva se retiene hasta confirmarlo.
+    await pool.query("UPDATE jobs SET cost_state = 'unconfirmed', attention = 1, updated_at = ? WHERE id = ?", [now, job.id]);
+    await addEvent(pool, job.id, {
+      type: "cost_unconfirmed", actor: `worker:${workerId}`, now,
+      detail: { unit, remoteCost: tasks.map((task) => (known(task.remote_cost) ? Number(task.remote_cost) : null)), remoteCredits: tasks.map((task) => (known(task.remote_credits) ? Number(task.remote_credits) : null)) }
+    });
+    return false;
   }
 
   async function pollJob(job) {
@@ -486,7 +535,9 @@ export function createWorker({ pool, provider, storage, clock = { now: () => new
     const stored = outputs.filter((output) => output.status === "stored").length;
     const clear = { locked_by: null, locked_until: null };
     if (stored >= job.expected_outputs) {
-      await transition(pool, job.id, "downloading", "available", { actor: `worker:${workerId}`, type: "available", set: { ...clear, finished_at: now, attention: 0 }, now });
+      // Un costo sin confirmar sigue marcado hasta conciliarlo: descargar bien no lo borra.
+      const [[fresh]] = await pool.query("SELECT cost_state FROM jobs WHERE id = ?", [job.id]);
+      await transition(pool, job.id, "downloading", "available", { actor: `worker:${workerId}`, type: "available", set: { ...clear, finished_at: now, attention: fresh?.cost_state === "unconfirmed" ? 1 : 0 }, now });
       return;
     }
     const code = outputs.some((output) => output.status === "expired") ? "result_expired" : outputs.length < job.expected_outputs ? "remote_incomplete" : "download_failed";
@@ -494,7 +545,18 @@ export function createWorker({ pool, provider, storage, clock = { now: () => new
   }
 
   // ---------- CICLO ----------
+  // Un trabajo solo lo toca el proveedor de SU modo: ni sondeo ni descarga de un sim con proveedor live (ni al revés).
+  // Se deja intacto, marcado para atención y pospuesto; nunca se falla ni se liquida desde aquí.
+  async function holdForMode(job) {
+    const now = clock.now();
+    await pool.query("UPDATE jobs SET attention = 1, next_run_at = ?, updated_at = ? WHERE id = ?", [at(5 * 60_000), now, job.id]);
+    if (!job.attention) {
+      await addEvent(pool, job.id, { type: "mode_mismatch_hold", actor: `worker:${workerId}`, detail: { jobMode: job.mode, providerMode: provider.mode }, now });
+    }
+  }
+
   async function handle(job, token) {
+    if (job.status !== "queued" && job.mode !== provider.mode) return holdForMode(job);
     if (job.status === "queued") return sendJob(job, token);
     if (job.status === "polling") return pollJob(job);
     if (job.status === "downloading") return downloadJob(job);

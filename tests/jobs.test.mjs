@@ -152,7 +152,7 @@ describe("trabajos de imagen (proveedor simulado)", { skip }, () => {
     assert.deepEqual(await h.costs(expired.id), ["reserve:0.04", "release:0.04"]);
 
     const image = await h.image("modo");
-    const live = await h.quote(image, { costCap: "0.50" }, { mode: "live" });
+    const live = await h.quote(image, { costCap: "0.50" }, { mode: "live", unverifiedOk: ["gpt-image-2-official"] });
     const { job } = await h.job(live, { acknowledgeUnknownCost: true }, { mode: "live" });
     await h.worker().drain();
     assert.equal((await h.row("jobs", job.id)).failure_code, "mode_mismatch");
@@ -160,6 +160,6 @@ describe("trabajos de imagen (proveedor simulado)", { skip }, () => {
   });
 
   test("las directivas [[sim:]] no se admiten al cotizar en modo real", async () => {
-    await assert.rejects(h.quote(await h.image("[[sim:ok]] hola"), { costCap: "1" }, { mode: "live" }), { statusCode: 422 });
+    await assert.rejects(h.quote(await h.image("[[sim:ok]] hola"), { costCap: "1" }, { mode: "live", unverifiedOk: ["gpt-image-2-official"] }), { statusCode: 422, message: /sim:/ });
   });
 });

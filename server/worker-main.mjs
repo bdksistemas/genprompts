@@ -1,5 +1,6 @@
 import "./env.mjs";
 import { getPool } from "./db.mjs";
+import { assertLiveStartup } from "./live-guard.mjs";
 import { createProvider } from "./providers/index.mjs";
 import { createStorage } from "./storage.mjs";
 import { createWorker } from "./worker.mjs";
@@ -10,11 +11,9 @@ import { fileURLToPath } from "node:url";
 // no depende del proceso. Las migraciones las aplica el servidor o `npm run migrate`.
 const root = fileURLToPath(new URL("..", import.meta.url));
 const pool = getPool();
-const worker = createWorker({
-  pool,
-  provider: createProvider({ pool }),
-  storage: createStorage(process.env.MEDIA_ROOT || join(root, "data", "media"))
-});
+assertLiveStartup();
+const storage = createStorage(process.env.MEDIA_ROOT || join(root, "data", "media"));
+const worker = createWorker({ pool, provider: createProvider({ pool, storage }), storage });
 worker.start();
 console.log(`Worker ${worker.workerId} en marcha.`);
 for (const signal of ["SIGINT", "SIGTERM"]) {

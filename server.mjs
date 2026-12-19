@@ -7,7 +7,9 @@ import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { getPool, isLocalDatabase, migrate, pendingMigrations, ping } from "./server/db.mjs";
+import { clientIp, parseTrustedProxy } from "./server/client-ip.mjs";
 import { createHttpError } from "./server/http-error.mjs";
+import { assertLiveStartup } from "./server/live-guard.mjs";
 import { isKind, loadStudio, saveEntity } from "./server/studio.mjs";
 import { createProvider, modeInfo } from "./server/providers/index.mjs";
 import { createRateLimiter } from "./server/rate-limit.mjs";
@@ -206,9 +208,9 @@ function verifyOrigin(request) {
   }
 }
 
-function clientKey(request) {
-  return request.socket.remoteAddress || "unknown";
-}
+// TRUSTED_PROXY=N: detrás de N proxies de confianza se usa X-Forwarded-For; si no, la IP del socket.
+const trustedHops = parseTrustedProxy(process.env.TRUSTED_PROXY).hops;
+const clientKey = (request) => clientIp(request, trustedHops);
 
 // Cubeta según la ruta: medios, subidas y gasto tienen la suya.
 function rateBucket(request, pathname) {
@@ -622,7 +624,8 @@ async function serveStatic(request, response) {
 }
 
 const storage = createStorage(mediaRoot);
-const provider = createProvider({ pool: getPool() });
+assertLiveStartup(); // con ENABLE_LIVE_GENERATION=true y configuración incompleta, no arranca
+const provider = createProvider({ pool: getPool(), storage });
 const routes = createRoutes({ pool: getPool(), storage, provider, readJson, sendJson, sendError, responseHeaders, maxUploadBytes, maxUploadVideoBytes, askClaude, pickModel });
 
 const server = createServer((request, response) => {

@@ -342,6 +342,9 @@ export async function reconcileJob(pool, provider, id, { remoteTaskId }, { now =
   if (job.status !== "unverified") {
     throw createHttpError(409, "Solo se concilia un trabajo con envío por verificar.");
   }
+  if (job.mode !== provider.mode) {
+    throw createHttpError(409, `Este trabajo es del modo ${job.mode} y el servicio corre en modo ${provider.mode}; reinícialo en el modo del trabajo para conciliarlo.`);
+  }
   if (!remoteTaskId) {
     return { reconciled: false, message: "No hay ID remoto. Pega el ID de la tarea que ves en el panel de APIMart, o cierra el caso con evidencia." };
   }

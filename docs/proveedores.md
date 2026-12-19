@@ -4,7 +4,17 @@ Documentación oficial (portal, español): https://docs.apimart.ai/es
 Índice para agentes: https://docs.apimart.ai/llms.txt · Manual: https://docs.apimart.ai/_llms/es/manual-de-la-api.txt
 Cada página tiene versión `.md` (añadir `.md` a la ruta). Clave: https://apimart.ai/keys (solo en `.env`, nunca en el cliente).
 
-Última lectura: 2026-12-18. Nada de esto se ha probado contra la API real.
+Última lectura: 2026-12-18 (imagen releída el 2026-12-19). Nada de esto se ha probado contra la API real.
+
+## Transporte real de imagen (implementado 2026-12-19, SIN validar contra APIMart)
+
+`server/providers/apimart-live.mjs` implementa el mismo contrato que el simulador, solo para `gpt-image-2-official`. Un POST por trabajo (`Idempotency-Key` = id del trabajo; sin reintentos; sin seguir redirecciones), cuerpo de API ≤ 1 MB, timeout 55 s. Sondeo `GET /v1/tasks/{id}?language=es`. Descarga solo `https`, host en `APIMART_RESULT_HOSTS` (se revisa en cada redirección, ≤ 3), sin cabecera `Authorization`, DNS validado contra IP privadas. Referencias: `POST /v1/uploads/images?retention_days=3` (multipart `file`), caché por sha256 en `provider_uploads` (migración 007), 2 reintentos solo red/5xx.
+
+Variables (`.env.example`): `ENABLE_LIVE_GENERATION`, `APIMART_API_KEY`, `APIMART_RESULT_HOSTS` (vacía = toda descarga se niega), `APIMART_COST_UNIT` (`unverified` por omisión | `usd` | `credits`), `APIMART_CREDIT_USD`, `APIMART_UNVERIFIED_OK` (IDs sin verificar que se permiten cotizar; vaciar tras validar), `TRUSTED_PROXY` (`false` o 1-5). Con live pedido, servidor y worker NO arrancan si falta la clave, `APP_PASSWORD` (≥ 12 y distinta del ejemplo), `TRUSTED_PROXY` explícito, `DB_*` o si la unidad es inválida.
+
+Unidad del costo: con `unverified` nunca se liquida con el costo remoto (la reserva se retiene, `cost_state = unconfirmed`, `attention = 1`); única excepción: tarea fallida/cancelada con costo exactamente 0, que libera la reserva. `usd` carga `cost` (solo si la cotización es USD); `credits` carga `credits_cost × APIMART_CREDIT_USD`.
+
+**Pendiente de validar con saldo real (Tarea 12 del plan):** host real del CDN de resultados, unidad real de `cost`/`credits_cost`, forma de la tarea `failed`, si acepta `Idempotency-Key`, forma real de la subida de referencias, ID remoto `gpt-image-2-official` (`remoteIdVerified` sigue en false).
 
 ## Contrato verificado (páginas leídas)
 
@@ -22,6 +32,9 @@ Ficha: https://docs.apimart.ai/es/api-reference/images/gpt-image-2/official.md
 (El documento de requisitos decía `gpt-image-2`; la ficha usa `gpt-image-2-official`. Verificar contra la cuenta.)
 Texto→imagen, imagen→imagen (`image_urls`, hasta 16, por URL pública), inpainting (`mask_url`).
 `size`: auto, 1:1, 3:2, 2:3, 4:3, 3:4, 5:4, 4:5, 16:9, 9:16, 2:1, 1:2, 3:1, 1:3, 21:9, 9:21 o píxeles (`3840x2160`). `resolution`: 1k/2k/4k. `quality`: auto/low/medium/high. `n`: 1-4. `output_format`: png/jpeg/webp. También `output_compression`, `moderation`, `nsfw_check`.
+
+**Releída el 2026-12-19 (Tarea 0 del transporte real; `generation.md` y `official.md`): el adaptador coincide, sin cambios.** Confirmado en `official.md`: `model` = `gpt-image-2-official`; `POST /v1/images/generations`; creación 200 `{code, data:[{status:"submitted", task_id}]}`; tarea completada: `data.result.images[0].url[0]`, `expires_at` (Unix, ~24 h en el ejemplo), `cost` (ej. 0.004792), `credits_cost` (ej. 0.04792 = 10× `cost`), más `usage` de tokens. Errores `{error:{code,message,type}}`: 400/401/402/403/429/500/502. `image_urls`: hasta 16, 20 MB c/u, URL pública estable (sin base64 en este canal). `generation.md` es el canal estándar (`gpt-image-2`/`-ext`, `n` = 1, hasta 15 referencias, acepta base64): **no se usa**.
+**Sigue sin documentarse:** unidad/moneda de `cost` y `credits_cost` (el ratio 10:1 sugiere `cost` en USD y créditos a 0.1 USD, sin confirmar ⇒ `APIMART_COST_UNIT=unverified` hasta comparar con el panel), forma de la tarea `failed` (no hay ejemplo), reembolso en fallo, idempotencia, plazo exacto de `expires_at`, host del CDN (el ejemplo de generation.md usa `upload.apimart.ai`, sin confirmar). Página `tasks/status.md` sin leer.
 
 ## Video
 

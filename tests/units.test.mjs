@@ -7,7 +7,8 @@ import { Readable } from "node:stream";
 import { after, describe, test } from "node:test";
 import { buildRequest, parseSubmit, parseTask } from "../server/adapters/apimart-image.mjs";
 import { getModel, nearestAspect, normalizeParams, recommend } from "../server/catalog.mjs";
-import { liveRequested, modeInfo } from "../server/providers/index.mjs";
+import { liveEnabled } from "../server/live-guard.mjs";
+import { modeInfo } from "../server/providers/index.mjs";
 import { makeSimPng } from "../server/providers/sim-png.mjs";
 import { createRateLimiter } from "../server/rate-limit.mjs";
 import { createStorage, parseRange } from "../server/storage.mjs";
@@ -134,15 +135,16 @@ describe("límite de tasa y candado del modo real", () => {
     assert.equal(hit("desconocida", "ip"), false);
   });
 
-  test("el modo real jamás se activa en pruebas ni con configuración incompleta", () => {
+  test("el modo real jamás se activa en pruebas ni sin pedirlo exactamente", () => {
     assert.equal(process.env.APIMART_API_KEY, undefined);
-    assert.equal(liveRequested({ ENABLE_LIVE_GENERATION: "true", APIMART_API_KEY: "x" }), true); // fuera de pruebas se pediría...
-    assert.equal(liveRequested({ ENABLE_LIVE_GENERATION: "true", APIMART_API_KEY: "x", NODE_ENV: "test" }), false);
-    assert.equal(liveRequested({ ENABLE_LIVE_GENERATION: "true" }), false);
-    assert.equal(liveRequested({ APIMART_API_KEY: "x" }), false);
-    assert.equal(liveRequested({ ENABLE_LIVE_GENERATION: "1", APIMART_API_KEY: "x" }), false);
-    // ...pero aun pidiéndolo, el transporte real no existe: siempre simulado.
-    assert.equal(modeInfo({ ENABLE_LIVE_GENERATION: "true", APIMART_API_KEY: "x" }).mode, "sim");
+    assert.equal(liveEnabled({ ENABLE_LIVE_GENERATION: "true" }), true); // fuera de pruebas se pediría...
+    assert.equal(liveEnabled({ ENABLE_LIVE_GENERATION: "true", NODE_ENV: "test" }), false);
+    assert.equal(liveEnabled({ ENABLE_LIVE_GENERATION: "true", NODE_TEST_CONTEXT: "child" }), false);
+    assert.equal(liveEnabled({ APIMART_API_KEY: "x" }), false);
+    assert.equal(liveEnabled({ ENABLE_LIVE_GENERATION: "1", APIMART_API_KEY: "x" }), false);
+    assert.equal(liveEnabled(), false); // el entorno de esta prueba nunca es "real"
+    assert.equal(modeInfo({ ENABLE_LIVE_GENERATION: "true", APIMART_API_KEY: "x", NODE_ENV: "test" }).mode, "sim");
+    assert.equal(modeInfo().mode, "sim");
   });
 
   test("las pruebas no pueden salir a la red", async () => {

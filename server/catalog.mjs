@@ -34,6 +34,7 @@ export const models = [
     provider: "apimart",
     remoteId: "gpt-image-2-official",
     remoteIdVerified: false, // el documento de requisitos decía "gpt-image-2"; la ficha usa "-official". Confirmar en la cuenta.
+    livePermitted: true, // único modelo con adaptador y transporte real (Etapa 1 real); el resto se niega en modo live
     status: "enabled",
     adapter: "apimart-image",
     promptStyle: "generic",
@@ -80,8 +81,8 @@ export function getModel(id) {
 export function publicModels(kind) {
   return models
     .filter((model) => !kind || model.kind === kind)
-    .map(({ id, label, kind: modelKind, remoteIdVerified, status, adapter, promptStyle, capabilities, params, defaults, docUrl, verifiedAt, video, payload }) => ({
-      id, label, kind: modelKind, remoteIdVerified, status, producible: Boolean(adapter), promptStyle,
+    .map(({ id, label, kind: modelKind, remoteIdVerified, livePermitted, status, adapter, promptStyle, capabilities, params, defaults, docUrl, verifiedAt, video, payload }) => ({
+      id, label, kind: modelKind, remoteIdVerified, livePermitted: Boolean(livePermitted), status, producible: Boolean(adapter), promptStyle,
       capabilities, params, defaults: defaults ?? null, docUrl, verifiedAt, video: video ?? null, payload: payload ?? null
     }));
 }

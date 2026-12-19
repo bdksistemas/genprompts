@@ -25,7 +25,7 @@ export async function harness() {
   const mediaRoot = mkdtempSync(join(tmpdir(), "bdk-media-"));
   const storage = createStorage(mediaRoot);
   const clock = fakeClock();
-  const provider = createProvider({ pool });
+  const provider = createProvider({ pool, storage });
   let counter = 0;
 
   const api = {

@@ -91,6 +91,9 @@ export async function createVideoQuote(pool, input, { mode, now = new Date(), tt
   }
 
   const { prompt, promptSha256, model, params, refs, warnings: ruleWarnings, owner, billable, contentHash } = await prepareScene(pool, scene);
+  if (mode === "live" && !model.livePermitted) {
+    throw createHttpError(422, "Este modelo no tiene transporte real verificado.");
+  }
 
   const rate = await activeRate(pool, mode, model.id);
   const perSecond = rate?.rule?.perSecond?.[params.resolution];

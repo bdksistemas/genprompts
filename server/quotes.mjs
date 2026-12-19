@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { catalogVersion, getModel, nearestAspect, normalizeParams } from "./catalog.mjs";
 import { latestFx } from "./costs.mjs";
 import { createHttpError } from "./http-error.mjs";
+import { liveConfig } from "./live-guard.mjs";
 import { formatMoney, fromDb, mul, parseMoney, toDb } from "./money.mjs";
 
 const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
@@ -63,7 +64,7 @@ export async function resolveReferences(db, owner, assetIds, max = 16) {
   return refs;
 }
 
-export async function createQuote(pool, input, { mode, now = new Date(), ttlSeconds = 900 }) {
+export async function createQuote(pool, input, { mode, now = new Date(), ttlSeconds = 900, unverifiedOk = liveConfig(process.env).unverifiedOk }) {
   const { imageId, imageRevision, modelId, presetId, referenceAssetIds = [] } = input ?? {};
   if (!idPattern.test(String(imageId ?? ""))) {
     throw createHttpError(400, 'Valor "imageId" invalido.');
@@ -81,6 +82,15 @@ export async function createQuote(pool, input, { mode, now = new Date(), ttlSeco
   if (!model || model.status === "disabled") {
     throw createHttpError(422, "Modelo desconocido o deshabilitado.");
   }
+  if (mode === "live") {
+    // Compuertas del modo real: antes de reservar dinero.
+    if (!model.livePermitted) {
+      throw createHttpError(422, "Este modelo no tiene transporte real verificado.");
+    }
+    if (!model.remoteIdVerified && !unverifiedOk.includes(model.remoteId)) {
+      throw createHttpError(422, `El ID remoto "${model.remoteId}" no está verificado con la cuenta; no se cotiza en modo real.`);
+    }
+  }
   const prompt = String(image.prompt ?? "").trim();
   if (!prompt) {
     throw createHttpError(422, "Escribe el prompt antes de cotizar.");
@@ -92,6 +102,12 @@ export async function createQuote(pool, input, { mode, now = new Date(), ttlSeco
   const refs = await resolveReferences(pool, image, referenceAssetIds);
   if (refs.some((ref) => ref.mediaKind !== "image")) {
     throw createHttpError(422, "Las referencias de una imagen deben ser imágenes.");
+  }
+  if (mode === "live" && refs.length) {
+    const [simulated] = await pool.query("SELECT id FROM assets WHERE id IN (?) AND is_simulated = 1", [refs.map((ref) => ref.assetId)]);
+    if (simulated.length) {
+      throw createHttpError(422, "Una referencia es una imagen SIMULADA: no se puede enviar al proveedor real.");
+    }
   }
 
   let preset = null;
