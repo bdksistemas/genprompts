@@ -6,6 +6,12 @@
   "scripts": {
     "dev": "node server.mjs",
     "start": "node server.mjs",
-    "check": "node --check server.mjs && node --check public/app.js"
+    "migrate": "node server/migrate.mjs",
+    "check": "node scripts/check.mjs",
+    "test": "node --test --test-concurrency=1",
+    "worker": "node server/worker-main.mjs"
+  },
+  "dependencies": {
+    "mysql2": "3.27.0"
   }
 }

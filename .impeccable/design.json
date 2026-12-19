@@ -1,0 +1,523 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-18T23:49:59.467Z",
+  "title": "Design System: BDK Creative Studio",
+  "extensions": {
+    "colorMeta": {
+      "signal-red": {
+        "role": "primary",
+        "displayName": "Rojo Señal",
+        "canonical": "#e30018",
+        "tonalRamp": [
+          "oklch(15% 0.235 27)",
+          "oklch(27% 0.235 27)",
+          "oklch(39% 0.235 27)",
+          "oklch(51% 0.235 27)",
+          "oklch(63% 0.235 27)",
+          "oklch(75% 0.235 27)",
+          "oklch(85% 0.235 27)",
+          "oklch(95% 0.235 27)"
+        ]
+      },
+      "signal-red-deep": {
+        "role": "primary",
+        "displayName": "Rojo Profundo",
+        "canonical": "#b80014",
+        "tonalRamp": [
+          "oklch(15% 0.200 27)",
+          "oklch(27% 0.200 27)",
+          "oklch(39% 0.200 27)",
+          "oklch(51% 0.200 27)",
+          "oklch(63% 0.200 27)",
+          "oklch(75% 0.200 27)",
+          "oklch(85% 0.200 27)",
+          "oklch(95% 0.200 27)"
+        ]
+      },
+      "signal-red-wash": {
+        "role": "primary",
+        "displayName": "Velo Rojo",
+        "canonical": "#fdeaec",
+        "tonalRamp": [
+          "oklch(15% 0.021 10)",
+          "oklch(27% 0.021 10)",
+          "oklch(39% 0.021 10)",
+          "oklch(51% 0.021 10)",
+          "oklch(63% 0.021 10)",
+          "oklch(75% 0.021 10)",
+          "oklch(85% 0.021 10)",
+          "oklch(95% 0.021 10)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Tinta",
+        "canonical": "#14141b",
+        "tonalRamp": [
+          "oklch(15% 0.014 285)",
+          "oklch(27% 0.014 285)",
+          "oklch(39% 0.014 285)",
+          "oklch(51% 0.014 285)",
+          "oklch(63% 0.014 285)",
+          "oklch(75% 0.014 285)",
+          "oklch(85% 0.014 285)",
+          "oklch(95% 0.014 285)"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "Tinta Apagada",
+        "canonical": "#5f6270",
+        "tonalRamp": [
+          "oklch(15% 0.023 276)",
+          "oklch(27% 0.023 276)",
+          "oklch(39% 0.023 276)",
+          "oklch(51% 0.023 276)",
+          "oklch(63% 0.023 276)",
+          "oklch(75% 0.023 276)",
+          "oklch(85% 0.023 276)",
+          "oklch(95% 0.023 276)"
+        ]
+      },
+      "desk": {
+        "role": "neutral",
+        "displayName": "Escritorio",
+        "canonical": "#f3f3f6",
+        "tonalRamp": [
+          "oklch(15% 0.004 286)",
+          "oklch(27% 0.004 286)",
+          "oklch(39% 0.004 286)",
+          "oklch(51% 0.004 286)",
+          "oklch(63% 0.004 286)",
+          "oklch(75% 0.004 286)",
+          "oklch(85% 0.004 286)",
+          "oklch(95% 0.004 286)"
+        ]
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Papel",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 0)",
+          "oklch(27% 0.000 0)",
+          "oklch(39% 0.000 0)",
+          "oklch(51% 0.000 0)",
+          "oklch(63% 0.000 0)",
+          "oklch(75% 0.000 0)",
+          "oklch(85% 0.000 0)",
+          "oklch(95% 0.000 0)"
+        ]
+      },
+      "field": {
+        "role": "neutral",
+        "displayName": "Campo",
+        "canonical": "#f7f7f9",
+        "tonalRamp": [
+          "oklch(15% 0.003 286)",
+          "oklch(27% 0.003 286)",
+          "oklch(39% 0.003 286)",
+          "oklch(51% 0.003 286)",
+          "oklch(63% 0.003 286)",
+          "oklch(75% 0.003 286)",
+          "oklch(85% 0.003 286)",
+          "oklch(95% 0.003 286)"
+        ]
+      },
+      "hairline": {
+        "role": "neutral",
+        "displayName": "Filo",
+        "canonical": "#e2e2e8",
+        "tonalRamp": [
+          "oklch(15% 0.008 286)",
+          "oklch(27% 0.008 286)",
+          "oklch(39% 0.008 286)",
+          "oklch(51% 0.008 286)",
+          "oklch(63% 0.008 286)",
+          "oklch(75% 0.008 286)",
+          "oklch(85% 0.008 286)",
+          "oklch(95% 0.008 286)"
+        ]
+      },
+      "control-edge": {
+        "role": "neutral",
+        "displayName": "Borde de Control",
+        "canonical": "#d5d5dd",
+        "tonalRamp": [
+          "oklch(15% 0.011 286)",
+          "oklch(27% 0.011 286)",
+          "oklch(39% 0.011 286)",
+          "oklch(51% 0.011 286)",
+          "oklch(63% 0.011 286)",
+          "oklch(75% 0.011 286)",
+          "oklch(85% 0.011 286)",
+          "oklch(95% 0.011 286)"
+        ]
+      },
+      "track": {
+        "role": "neutral",
+        "displayName": "Pista",
+        "canonical": "#eceef2",
+        "tonalRamp": [
+          "oklch(15% 0.006 265)",
+          "oklch(27% 0.006 265)",
+          "oklch(39% 0.006 265)",
+          "oklch(51% 0.006 265)",
+          "oklch(63% 0.006 265)",
+          "oklch(75% 0.006 265)",
+          "oklch(85% 0.006 265)",
+          "oklch(95% 0.006 265)"
+        ]
+      },
+      "night-nav": {
+        "role": "neutral",
+        "displayName": "Noche Menú",
+        "canonical": "#0d0d14",
+        "tonalRamp": [
+          "oklch(15% 0.015 285)",
+          "oklch(27% 0.015 285)",
+          "oklch(39% 0.015 285)",
+          "oklch(51% 0.015 285)",
+          "oklch(63% 0.015 285)",
+          "oklch(75% 0.015 285)",
+          "oklch(85% 0.015 285)",
+          "oklch(95% 0.015 285)"
+        ]
+      },
+      "night-nav-ink": {
+        "role": "neutral",
+        "displayName": "Texto Noche",
+        "canonical": "#dcdde6",
+        "tonalRamp": [
+          "oklch(15% 0.012 281)",
+          "oklch(27% 0.012 281)",
+          "oklch(39% 0.012 281)",
+          "oklch(51% 0.012 281)",
+          "oklch(63% 0.012 281)",
+          "oklch(75% 0.012 281)",
+          "oklch(85% 0.012 281)",
+          "oklch(95% 0.012 281)"
+        ]
+      },
+      "night-nav-muted": {
+        "role": "neutral",
+        "displayName": "Texto Noche Apagado",
+        "canonical": "#9a9dae",
+        "tonalRamp": [
+          "oklch(15% 0.025 278)",
+          "oklch(27% 0.025 278)",
+          "oklch(39% 0.025 278)",
+          "oklch(51% 0.025 278)",
+          "oklch(63% 0.025 278)",
+          "oklch(75% 0.025 278)",
+          "oklch(85% 0.025 278)",
+          "oklch(95% 0.025 278)"
+        ]
+      },
+      "night-assistant": {
+        "role": "neutral",
+        "displayName": "Noche Lía",
+        "canonical": "#14141c",
+        "tonalRamp": [
+          "oklch(15% 0.016 285)",
+          "oklch(27% 0.016 285)",
+          "oklch(39% 0.016 285)",
+          "oklch(51% 0.016 285)",
+          "oklch(63% 0.016 285)",
+          "oklch(75% 0.016 285)",
+          "oklch(85% 0.016 285)",
+          "oklch(95% 0.016 285)"
+        ]
+      },
+      "night-bubble": {
+        "role": "neutral",
+        "displayName": "Burbuja Noche",
+        "canonical": "#23232e",
+        "tonalRamp": [
+          "oklch(15% 0.020 285)",
+          "oklch(27% 0.020 285)",
+          "oklch(39% 0.020 285)",
+          "oklch(51% 0.020 285)",
+          "oklch(63% 0.020 285)",
+          "oklch(75% 0.020 285)",
+          "oklch(85% 0.020 285)",
+          "oklch(95% 0.020 285)"
+        ]
+      },
+      "night-field": {
+        "role": "neutral",
+        "displayName": "Campo Noche",
+        "canonical": "#1d1d27",
+        "tonalRamp": [
+          "oklch(15% 0.019 285)",
+          "oklch(27% 0.019 285)",
+          "oklch(39% 0.019 285)",
+          "oklch(51% 0.019 285)",
+          "oklch(63% 0.019 285)",
+          "oklch(75% 0.019 285)",
+          "oklch(85% 0.019 285)",
+          "oklch(95% 0.019 285)"
+        ]
+      },
+      "night-output": {
+        "role": "neutral",
+        "displayName": "Consola",
+        "canonical": "#101016",
+        "tonalRamp": [
+          "oklch(15% 0.012 285)",
+          "oklch(27% 0.012 285)",
+          "oklch(39% 0.012 285)",
+          "oklch(51% 0.012 285)",
+          "oklch(63% 0.012 285)",
+          "oklch(75% 0.012 285)",
+          "oklch(85% 0.012 285)",
+          "oklch(95% 0.012 285)"
+        ]
+      },
+      "ok-green": {
+        "role": "state",
+        "displayName": "Verde Listo",
+        "canonical": "#1b7a3e",
+        "tonalRamp": [
+          "oklch(15% 0.126 151)",
+          "oklch(27% 0.126 151)",
+          "oklch(39% 0.126 151)",
+          "oklch(51% 0.126 151)",
+          "oklch(63% 0.126 151)",
+          "oklch(75% 0.126 151)",
+          "oklch(85% 0.126 151)",
+          "oklch(95% 0.126 151)"
+        ]
+      },
+      "ok-wash": {
+        "role": "state",
+        "displayName": "Velo Verde",
+        "canonical": "#e3f4ea",
+        "tonalRamp": [
+          "oklch(15% 0.022 160)",
+          "oklch(27% 0.022 160)",
+          "oklch(39% 0.022 160)",
+          "oklch(51% 0.022 160)",
+          "oklch(63% 0.022 160)",
+          "oklch(75% 0.022 160)",
+          "oklch(85% 0.022 160)",
+          "oklch(95% 0.022 160)"
+        ]
+      },
+      "sim-amber": {
+        "role": "state",
+        "displayName": "Ámbar Simulado",
+        "canonical": "#ffd84a",
+        "tonalRamp": [
+          "oklch(15% 0.159 93)",
+          "oklch(27% 0.159 93)",
+          "oklch(39% 0.159 93)",
+          "oklch(51% 0.159 93)",
+          "oklch(63% 0.159 93)",
+          "oklch(75% 0.159 93)",
+          "oklch(85% 0.159 93)",
+          "oklch(95% 0.159 93)"
+        ]
+      },
+      "sim-wash": {
+        "role": "state",
+        "displayName": "Velo Ámbar",
+        "canonical": "#fff6d6",
+        "tonalRamp": [
+          "oklch(15% 0.043 94)",
+          "oklch(27% 0.043 94)",
+          "oklch(39% 0.043 94)",
+          "oklch(51% 0.043 94)",
+          "oklch(63% 0.043 94)",
+          "oklch(75% 0.043 94)",
+          "oklch(85% 0.043 94)",
+          "oklch(95% 0.043 94)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Titulares de panel y migas, condensada en mayúsculas."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "Marca y nombre de Lía."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Grupos dentro de un panel."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Texto de trabajo."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Etiquetas de campo y metadatos."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Consola de prompt y bloques técnicos."
+      }
+    },
+    "shadows": [
+      {
+        "name": "rest",
+        "value": "0 1px 2px rgba(20,20,27,0.06)",
+        "purpose": "Paneles, casi imperceptible."
+      },
+      {
+        "name": "dialog",
+        "value": "0 30px 80px rgba(13,13,20,0.35)",
+        "purpose": "Diálogos nativos."
+      },
+      {
+        "name": "toast",
+        "value": "0 18px 48px rgba(13,13,20,0.3)",
+        "purpose": "Aviso breve."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Transiciones de estado (160–180ms)."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-desktop",
+        "value": "1180px"
+      },
+      {
+        "name": "images-stack",
+        "value": "1100px"
+      },
+      {
+        "name": "scene-two-col",
+        "value": "800px (container query)"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Botón",
+      "kind": "button",
+      "refersTo": "button-default",
+      "description": "Acción secundaria; hover en rojo.",
+      "html": "<button class=\"ds-btn\">Copiar</button>",
+      "css": ".ds-btn{background:#fff;border:1px solid #d5d5dd;border-radius:9px;color:#14141b;font:600 14.5px Inter,system-ui,sans-serif;min-height:38px;padding:8px 14px;cursor:pointer;transition:border-color 160ms,color 160ms}.ds-btn:hover{border-color:#e30018;color:#b80014}.ds-btn:focus-visible{outline:2px solid #e30018;outline-offset:2px}"
+    },
+    {
+      "name": "Botón primario",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Acción principal de la vista; una por zona.",
+      "html": "<button class=\"ds-btn-primary\">Refinar con Lía</button>",
+      "css": ".ds-btn-primary{background:#e30018;border:1px solid #e30018;border-radius:9px;color:#fff;font:600 14.5px Inter,system-ui,sans-serif;min-height:38px;padding:8px 14px;cursor:pointer;transition:background 160ms}.ds-btn-primary:hover{background:#b80014;border-color:#b80014}.ds-btn-primary:focus-visible{outline:2px solid #e30018;outline-offset:2px}"
+    },
+    {
+      "name": "Campo",
+      "kind": "input",
+      "refersTo": "input-field",
+      "description": "Input con etiqueta en mayúsculas; foco en rojo.",
+      "html": "<label class=\"ds-field\"><span>Idea o guion</span><input placeholder=\"Describe la escena\"></label>",
+      "css": ".ds-field{display:grid;gap:6px;font-family:Inter,system-ui,sans-serif}.ds-field span{color:#5f6270;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase}.ds-field input{background:#f7f7f9;border:1px solid #d5d5dd;border-radius:9px;color:#14141b;font:inherit;min-height:40px;padding:9px 12px}.ds-field input:focus{background:#fff;border-color:#e30018;outline:2px solid rgba(227,0,24,.18)}"
+    },
+    {
+      "name": "Segmentado",
+      "kind": "chip",
+      "refersTo": "segmented-active",
+      "description": "Selector de modo; el activo se rellena de tinta.",
+      "html": "<div class=\"ds-seg\"><button class=\"on\">Detallado</button><button>Compacto</button></div>",
+      "css": ".ds-seg{background:#eceef2;border-radius:10px;display:flex;gap:3px;padding:3px;font-family:Inter,system-ui,sans-serif}.ds-seg button{background:transparent;border:1px solid transparent;border-radius:9px;color:#5f6270;font:600 14.5px inherit;min-height:34px;padding:0 14px;cursor:pointer}.ds-seg button.on{background:#14141b;border-color:#14141b;color:#fff}.ds-seg button:hover:not(.on){color:#b80014}"
+    },
+    {
+      "name": "Fila del árbol",
+      "kind": "nav",
+      "refersTo": "nav-row-active",
+      "description": "Menú de producción; el contexto activo va en rojo.",
+      "html": "<div class=\"ds-nav\"><div class=\"ds-row\">Reel de oferta</div><div class=\"ds-row on\">01 Escena 1</div></div>",
+      "css": ".ds-nav{background:#0d0d14;padding:12px;border-radius:12px;width:240px;font-family:Inter,system-ui,sans-serif}.ds-row{border-radius:10px;color:#dcdde6;font-weight:500;min-height:36px;display:flex;align-items:center;padding:0 12px;margin-bottom:2px}.ds-row:hover:not(.on){background:rgba(255,255,255,.06);color:#fff}.ds-row.on{background:#e30018;color:#fff}"
+    },
+    {
+      "name": "Panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "Contenedor plano de la mesa de trabajo.",
+      "html": "<div class=\"ds-panel\"><h2>Guion de la escena</h2><p>Pega el guion exacto o describe la escena.</p></div>",
+      "css": ".ds-panel{background:#fff;border:1px solid #e2e2e8;border-radius:14px;box-shadow:0 1px 2px rgba(20,20,27,.06);padding:22px;font-family:Inter,system-ui,sans-serif;color:#14141b}.ds-panel h2{font-family:\"Barlow Condensed\",\"Arial Narrow\",sans-serif;font-size:22px;font-weight:800;letter-spacing:.01em;line-height:1.1;margin:0 0 10px;text-transform:uppercase}.ds-panel p{margin:0;font-size:14.5px;line-height:1.45}"
+    },
+    {
+      "name": "Burbuja de Lía",
+      "kind": "custom",
+      "refersTo": "assistant-bubble",
+      "description": "Mensaje de la asistente sobre panel oscuro.",
+      "html": "<div class=\"ds-ia\"><div class=\"ds-msg\">Hola, soy Lía. Cuéntame qué video quieres producir.</div></div>",
+      "css": ".ds-ia{background:#14141c;border-top:3px solid #e30018;padding:16px;border-radius:12px;font-family:Inter,system-ui,sans-serif}.ds-msg{background:#23232e;border-radius:12px;border-top-left-radius:4px;color:#ececf3;font-size:14px;line-height:1.5;max-width:92%;padding:10px 13px}"
+    },
+    {
+      "name": "Consola de prompt",
+      "kind": "custom",
+      "refersTo": "output-console",
+      "description": "Bloque oscuro monoespaciado del prompt.",
+      "html": "<pre class=\"ds-out\">Aquí aparece el prompt.</pre>",
+      "css": ".ds-out{background:#101016;border-radius:9px;color:#f3f3f7;font:13.5px/1.6 \"Cascadia Mono\",Consolas,monospace;margin:0;min-height:120px;padding:12px}"
+    },
+    {
+      "name": "Insignias y chips",
+      "kind": "chip",
+      "refersTo": "chip",
+      "description": "Estado en píldora; SIM en ámbar sobre negro.",
+      "html": "<span class=\"ds-chip\">Disponible</span> <span class=\"ds-sim\">SIM</span>",
+      "css": ".ds-chip{background:#e3f4ea;border:1px solid #9fd3b3;border-radius:999px;font:700 12px Inter,system-ui,sans-serif;padding:2px 10px}.ds-sim{background:#14141c;border-radius:6px;color:#ffd84a;font:800 10.5px Inter,system-ui,sans-serif;letter-spacing:.06em;padding:2px 7px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "La Sala de Control",
+    "overview": "Una sala de edición a media luz: mesa clara y ordenada flanqueada por dos paneles oscuros (árbol de producción y Lía). El rojo de señal marca dónde estás y qué puedes accionar; todo lo demás es neutro y quieto. Densidad útil, sin ruido de marketing.",
+    "keyCharacteristics": [
+      "Tres zonas fijas: menú oscuro 280px, centro claro fluido, Lía oscura 340px.",
+      "Un solo acento (rojo) con rol de contexto activo y acción primaria.",
+      "Titulares condensados en mayúsculas; cuerpo y controles en Inter.",
+      "Superficies planas: borde de 1px y sombra casi nula.",
+      "Consola de prompt en bloque oscuro monoespaciado, siempre a la vista."
+    ],
+    "rules": [
+      {
+        "name": "The One Signal Rule",
+        "body": "El rojo marca el contexto activo (fila del menú) o la acción principal de la zona; nunca decora. Pestañas y segmentados activos van en tinta.",
+        "section": "colors"
+      },
+      {
+        "name": "The Honest Simulation Rule",
+        "body": "Todo resultado simulado lleva ámbar visible (banner e insignia SIM).",
+        "section": "colors"
+      },
+      {
+        "name": "The Caps Are Headlines Rule",
+        "body": "Mayúsculas solo en titulares condensados y etiquetas de campo.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "Un panel nunca tiene más sombra que la de reposo.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Mostrar siempre el contexto Marca > Proyecto > Video > Escena.",
+      "Usar el rojo solo para contexto activo, acción primaria y foco.",
+      "Marcar en ámbar todo lo simulado y mostrar el costo antes de generar.",
+      "Respetar prefers-reduced-motion."
+    ],
+    "donts": [
+      "Añadir sombras a los paneles ni gradientes decorativos.",
+      "Usar mayúsculas en botones ni texto corrido.",
+      "Meter un panel dentro de otro panel.",
+      "Inventar logotipo ni identidad de marca.",
+      "Diseñar para celular ni multi-cliente."
+    ]
+  }
+}

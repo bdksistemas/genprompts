@@ -1,16 +1,23 @@
+import "./server/env.mjs";
 import { createServer } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { getPool, isLocalDatabase, migrate, pendingMigrations, ping } from "./server/db.mjs";
+import { createHttpError } from "./server/http-error.mjs";
+import { isKind, loadStudio, saveEntity } from "./server/studio.mjs";
+import { createProvider, modeInfo } from "./server/providers/index.mjs";
+import { createRateLimiter } from "./server/rate-limit.mjs";
+import { createRoutes } from "./server/routes.mjs";
+import { createStorage } from "./server/storage.mjs";
+import { createWorker } from "./server/worker.mjs";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const publicDir = join(root, "public");
 const publicRoot = resolve(publicDir);
-const dataDir = join(root, "data");
-const studioFile = join(dataDir, "studio.json");
 const promptLibraryFile = join(root, "ESTRUCTURA-PROMPTS.txt");
 
 function loadPromptLibrary() {
@@ -23,40 +30,28 @@ function loadPromptLibrary() {
 
 const promptLibrary = loadPromptLibrary();
 
-function loadDotEnv() {
-  try {
-    const env = readFileSync(join(root, ".env"), "utf8");
-    for (const line of env.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith("#") || !trimmed.includes("=")) {
-        continue;
-      }
-      const index = trimmed.indexOf("=");
-      const key = trimmed.slice(0, index).trim();
-      const value = trimmed
-        .slice(index + 1)
-        .trim()
-        .replace(/^["']|["']$/g, "");
-      if (key && process.env[key] === undefined) {
-        process.env[key] = value;
-      }
-    }
-  } catch {
-    // The app also works without .env; ChatGPT generation simply stays disabled.
-  }
-}
-
-loadDotEnv();
-
 const port = Number(process.env.PORT || 3000);
+// En local solo escucha en esta máquina; en producción (contenedor) en todas las interfaces.
+const host = process.env.HOST || (process.env.NODE_ENV === "production" ? "0.0.0.0" : "127.0.0.1");
 const appUsername = process.env.APP_USERNAME || "admin";
 const appPassword = process.env.APP_PASSWORD || "";
 const isProduction = process.env.NODE_ENV === "production";
 const maxJsonBodyBytes = Number(process.env.MAX_JSON_BODY_BYTES || 1_000_000);
 const maxUpstreamBodyBytes = Number(process.env.MAX_UPSTREAM_BODY_BYTES || 2_000_000);
-const openAiTimeoutMs = Number(process.env.OPENAI_TIMEOUT_MS || 60_000);
+const claudeTimeoutMs = Number(process.env.ANTHROPIC_TIMEOUT_MS || 90_000);
 const rateLimitPerMinute = Number(process.env.RATE_LIMIT_PER_MINUTE || 120);
-const rateLimitBuckets = new Map();
+// Cubetas por minuto y por IP. Los medios y las subidas no deben agotar el límite general, y los intentos
+// de contraseña fallidos tienen el suyo (el límite general va después de autenticar).
+const limiter = createRateLimiter({
+  api: rateLimitPerMinute,
+  media: Number(process.env.RATE_LIMIT_MEDIA_PER_MINUTE || 600),
+  upload: Number(process.env.RATE_LIMIT_UPLOAD_PER_MINUTE || 30),
+  spend: Number(process.env.RATE_LIMIT_SPEND_PER_MINUTE || 20),
+  auth_fail: 10
+});
+const maxUploadBytes = Number(process.env.MAX_UPLOAD_BYTES || 20 * 1024 * 1024);
+const maxUploadVideoBytes = Number(process.env.MAX_UPLOAD_VIDEO_BYTES || 200 * 1024 * 1024);
+const mediaRoot = process.env.MEDIA_ROOT || join(root, "data", "media");
 
 if (isProduction && !appPassword) {
   throw new Error("Configura APP_PASSWORD antes de iniciar en produccion.");
@@ -71,27 +66,31 @@ const contentTypes = {
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8"
+  ".txt": "text/plain; charset=utf-8",
+  ".woff2": "font/woff2"
 };
 
+const defaultClaudeModel = "claude-opus-5-5";
 const allowedModels = new Set([
-  "gpt-5.6-luna",
-  "gpt-5.6-terra",
-  "gpt-5.6-sol",
-  "gpt-5.6",
-  "chat-latest"
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5"
 ]);
+
+function pickModel(requested) {
+  const wanted = requested || process.env.ANTHROPIC_MODEL;
+  return allowedModels.has(wanted) ? wanted : defaultClaudeModel;
+}
 
 const allowedOrigins = new Set([
   process.env.APP_ORIGIN,
-  "https://prompts.serverbdk.com",
   `http://localhost:${port}`,
   `http://127.0.0.1:${port}`
 ].filter(Boolean));
 
 const securityHeaders = {
   "Content-Security-Policy":
-    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Resource-Policy": "same-origin",
   "Origin-Agent-Cluster": "?1",
@@ -129,16 +128,14 @@ function sendText(response, status, text, headers = {}) {
   response.end(text);
 }
 
-function createHttpError(status, message) {
-  const error = new Error(message);
-  error.statusCode = status;
-  return error;
-}
-
 function sendError(response, error, fallbackMessage) {
   const status = Number(error?.statusCode || 500);
+  if (status >= 500) {
+    console.error(error);
+  }
   sendJson(response, status, {
-    error: status >= 500 ? fallbackMessage : error.message || fallbackMessage
+    error: status >= 500 ? fallbackMessage : error.message || fallbackMessage,
+    ...(error?.errorCode && status < 500 ? { code: error.errorCode } : {})
   });
 }
 
@@ -190,7 +187,7 @@ function isAuthorized(request) {
 function sendUnauthorized(response) {
   response.writeHead(401, {
     ...responseHeaders({
-      "WWW-Authenticate": 'Basic realm="Prompt Studio", charset="UTF-8"'
+      "WWW-Authenticate": 'Basic realm="BDK Creative Studio", charset="UTF-8"'
     }),
     "Content-Type": "text/plain; charset=utf-8",
     "Cache-Control": "no-store"
@@ -209,22 +206,15 @@ function verifyOrigin(request) {
   }
 }
 
-function isRateLimited(request) {
-  if (!rateLimitPerMinute) {
-    return false;
-  }
+function clientKey(request) {
+  return request.socket.remoteAddress || "unknown";
+}
 
-  const now = Date.now();
-  const key = request.socket.remoteAddress || "unknown";
-  const bucket = rateLimitBuckets.get(key);
-
-  if (!bucket || bucket.resetAt <= now) {
-    rateLimitBuckets.set(key, { count: 1, resetAt: now + 60_000 });
-    return false;
-  }
-
-  bucket.count += 1;
-  return bucket.count > rateLimitPerMinute;
+// Cubeta según la ruta: medios, subidas y gasto tienen la suya.
+function rateBucket(request, pathname) {
+  if (/^\/api\/assets\/[^/]+\/(content|download)$/.test(pathname)) return "media";
+  if (request.method === "POST" && pathname === "/api/assets") return "upload";
+  return "api";
 }
 
 function loadExtraCa() {
@@ -275,92 +265,32 @@ function cleanText(value, maxLength = 12000) {
   return String(value || "").trim().slice(0, maxLength);
 }
 
-function defaultStudio() {
-  return { version: 1, projects: [] };
-}
-
-function sanitizeScene(scene) {
-  return {
-    id: cleanText(scene?.id, 100),
-    name: cleanText(scene?.name, 160) || "Escena",
-    settings:
-      scene?.settings && typeof scene.settings === "object" && !Array.isArray(scene.settings)
-        ? scene.settings
-        : {},
-    prompt: cleanText(scene?.prompt, 30000),
-    updatedAt: cleanText(scene?.updatedAt, 80)
-  };
-}
-
-function sanitizeStudio(value) {
-  const projects = Array.isArray(value?.projects) ? value.projects.slice(0, 100) : [];
-
-  return {
-    version: 1,
-    projects: projects.map((project) => ({
-      id: cleanText(project?.id, 100),
-      name: cleanText(project?.name, 160) || "Proyecto sin nombre",
-      description: cleanText(project?.description),
-      audience: cleanText(project?.audience, 3000),
-      offer: cleanText(project?.offer, 3000),
-      tone: cleanText(project?.tone, 3000),
-      restrictions: cleanText(project?.restrictions, 5000),
-      updatedAt: cleanText(project?.updatedAt, 80),
-      videos: (Array.isArray(project?.videos) ? project.videos : []).slice(0, 300).map((video) => ({
-        id: cleanText(video?.id, 100),
-        title: cleanText(video?.title, 160) || "Video sin titulo",
-        objective: cleanText(video?.objective, 3000),
-        platform: cleanText(video?.platform, 300),
-        cta: cleanText(video?.cta, 1000),
-        plan: cleanText(video?.plan, 30000),
-        script: cleanText(video?.script, 30000),
-        scriptCostPesos: cleanText(video?.scriptCostPesos, 100),
-        updatedAt: cleanText(video?.updatedAt, 80),
-        scenes: (Array.isArray(video?.scenes) ? video.scenes : [])
-          .slice(0, 1000)
-          .map(sanitizeScene)
-      }))
-    }))
-  };
-}
-
-async function loadStudio() {
+async function handleStudioGet(response) {
   try {
-    return sanitizeStudio(JSON.parse(await readFile(studioFile, "utf8")));
-  } catch {
-    return defaultStudio();
-  }
-}
-
-async function saveStudio(studio) {
-  const normalized = sanitizeStudio(studio);
-  await mkdir(dataDir, { recursive: true });
-  const temporaryFile = `${studioFile}.tmp`;
-  await writeFile(temporaryFile, `${JSON.stringify(normalized, null, 2)}\n`, "utf8");
-  await rename(temporaryFile, studioFile);
-  return normalized;
-}
-
-async function handleStudio(request, response) {
-  try {
-    if (request.method === "GET") {
-      sendJson(response, 200, await loadStudio());
-      return;
-    }
-
-    if (request.method === "PUT") {
-      sendJson(response, 200, await saveStudio(await readJson(request)));
-      return;
-    }
-
-    response.writeHead(405);
-    response.end("Method not allowed");
+    sendJson(response, 200, await loadStudio(getPool()));
   } catch (error) {
-    sendError(response, error, "No se pudo guardar el estudio local.");
+    sendError(response, error, "No se pudo leer el estudio.");
   }
 }
 
-function postOpenAiResponses(payload) {
+async function handleEntitySave(request, response, kind, id) {
+  try {
+    sendJson(response, 200, await saveEntity(getPool(), kind, id, await readJson(request)));
+  } catch (error) {
+    sendError(response, error, "No se pudo guardar.");
+  }
+}
+
+async function handleHealth(response) {
+  try {
+    await ping(getPool());
+    sendJson(response, 200, { ok: true });
+  } catch (error) {
+    sendError(response, error, "Base de datos no disponible.");
+  }
+}
+
+function postAnthropic(payload) {
   return new Promise((resolve, reject) => {
     const body = JSON.stringify(payload);
     let settled = false;
@@ -374,12 +304,14 @@ function postOpenAiResponses(payload) {
 
     const request = httpsRequest(
       {
-        hostname: "api.openai.com",
-        path: "/v1/responses",
+        hostname: "api.anthropic.com",
+        path: "/v1/messages",
         method: "POST",
         ca: extraCa,
         headers: {
-          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+          "x-api-key": process.env.ANTHROPIC_API_KEY,
+          "anthropic-version": "2023-06-01",
+          "anthropic-beta": "server-side-fallback-2026-07-01",
           "Content-Type": "application/json",
           "Content-Length": Buffer.byteLength(body)
         }
@@ -391,7 +323,7 @@ function postOpenAiResponses(payload) {
         apiResponse.on("data", (chunk) => {
           totalBytes += chunk.length;
           if (totalBytes > maxUpstreamBodyBytes) {
-            fail(createHttpError(502, "La respuesta de OpenAI excedio el limite permitido."));
+            fail(createHttpError(502, "La respuesta de Claude excedio el limite permitido."));
             request.destroy();
             return;
           }
@@ -423,8 +355,8 @@ function postOpenAiResponses(payload) {
       }
     );
 
-    request.setTimeout(openAiTimeoutMs, () => {
-      fail(createHttpError(504, "OpenAI tardo demasiado en responder."));
+    request.setTimeout(claudeTimeoutMs, () => {
+      fail(createHttpError(504, "Claude tardo demasiado en responder."));
       request.destroy();
     });
     request.on("error", fail);
@@ -433,20 +365,45 @@ function postOpenAiResponses(payload) {
   });
 }
 
-function extractOutputText(payload) {
-  if (typeof payload.output_text === "string") {
-    return payload.output_text;
+// Llama a Claude y devuelve solo el texto. Lanza createHttpError si falla.
+// effort "low": respuestas rapidas; Opus 5.5 no permite apagar el razonamiento.
+async function askClaude({ model, system, user, effort = "low" }) {
+  if (!process.env.ANTHROPIC_API_KEY) {
+    throw createHttpError(503, "Falta configurar ANTHROPIC_API_KEY en el servidor.");
   }
 
-  const parts = [];
-  for (const item of payload.output || []) {
-    for (const content of item.content || []) {
-      if (content.type === "output_text" && content.text) {
-        parts.push(content.text);
-      }
+  const apiResponse = await postAnthropic({
+    model,
+    max_tokens: 16000,
+    cache_control: { type: "ephemeral" },
+    output_config: { effort },
+    // Haiku 5.5 no tiene respaldo por rechazo; Opus y Sonnet si.
+    ...(model === "claude-haiku-5-5" ? {} : { fallbacks: "default" }),
+    system,
+    messages: [{ role: "user", content: user }]
+  });
+  const payload = apiResponse.payload;
+
+  if (!apiResponse.ok) {
+    const message = payload.error?.message || "Claude no pudo responder en este momento.";
+    // 401/403 de Anthropic no deben llegar al navegador como si fueran de esta app.
+    if (apiResponse.status === 401 || apiResponse.status === 403) {
+      console.error(`Claude rechazo la clave (${apiResponse.status}): ${message}`);
+      throw createHttpError(502, "Claude rechazo la clave de API del servidor.");
     }
+    throw createHttpError(apiResponse.status, message);
   }
-  return parts.join("\n").trim();
+
+  if (payload.stop_reason === "refusal") {
+    throw createHttpError(422, "Claude no pudo atender esta solicitud. Reformula la idea.");
+  }
+
+  // La respuesta mezcla bloques de razonamiento y de texto; solo interesa el texto.
+  return (payload.content || [])
+    .filter((block) => block.type === "text" && block.text)
+    .map((block) => block.text)
+    .join("\n")
+    .trim();
 }
 
 function parseAssistantOutput(text) {
@@ -503,31 +460,13 @@ async function handleSuggestSettings(request, response) {
       return;
     }
 
-    if (!process.env.OPENAI_API_KEY) {
-      sendJson(response, 503, {
-        error: "Falta configurar OPENAI_API_KEY para configurar con ChatGPT."
-      });
-      return;
-    }
+    const model = pickModel(body.model);
 
-    const requestedModel =
-      body.model || process.env.OPENAI_MODEL || "gpt-5.6-luna";
-    const model = allowedModels.has(requestedModel)
-      ? requestedModel
-      : "gpt-5.6-luna";
-
-    const apiResponse = await postOpenAiResponses({
+    const text = await askClaude({
       model,
-      reasoning: { effort: "low" },
-      input: [
-        {
-          role: "developer",
-          content:
-            "You configure an AI video scene form from a Spanish scene brief. Return only valid JSON. Choose only IDs from the provided option lists. Do not invent IDs. Prefer exact scene requirements over defaults. If the scene says no visible dialogue or no lip movement, choose voice none and clearLipSync false. If no music is requested or music is not mentioned, choose backgroundMusic none. Preserve user/project restrictions."
-        },
-        {
-          role: "user",
-          content: `Scene idea or brief:\n${idea}\n\nCurrent settings:\n${JSON.stringify(
+      system:
+        "You configure an AI video scene form from a Spanish scene brief. Return only valid JSON. Choose only IDs from the provided option lists. Do not invent IDs. Prefer exact scene requirements over defaults. If the scene says no visible dialogue or no lip movement, choose voice none and clearLipSync false. If no music is requested or music is not mentioned, choose backgroundMusic none. Preserve user/project restrictions.",
+      user: `Scene idea or brief:\n${idea}\n\nCurrent settings:\n${JSON.stringify(
             body.currentSettings || {},
             null,
             2
@@ -540,22 +479,9 @@ async function handleSuggestSettings(request, response) {
             null,
             2
           )}\n\nReturn this JSON shape exactly: {"settings":{"inputKind":"idea or script","targetModel":"id","format":"id","mode":"id","camera":"id","action":"id","actionTiming":"before|during|after","voice":"id","accent":"id","backgroundMusic":"id","duration":"value","aspectRatio":"value","visualStyle":"value","environment":"value","lighting":"value","speakerSide":"left|right","productSurface":"short text","skincareArea":"value","includeAntiCut":true,"preserveIdentity":true,"preserveProduct":false,"naturalGestures":true,"clearLipSync":false,"negativeGuards":true,"extraNotes":"short Spanish notes for constraints not covered by controls","detailLevel":"detailed or compact"},"summary":"Spanish one-sentence explanation"}`
-        }
-      ]
     });
 
-    const payload = apiResponse.payload;
-
-    if (!apiResponse.ok) {
-      sendJson(response, apiResponse.status, {
-        error:
-          payload.error?.message ||
-          "OpenAI no pudo configurar la escena en este momento."
-      });
-      return;
-    }
-
-    const parsed = parseJsonObject(extractOutputText(payload));
+    const parsed = parseJsonObject(text);
     sendJson(response, 200, {
       settings: parsed.settings || {},
       summary: cleanText(parsed.summary, 1000),
@@ -578,53 +504,21 @@ async function handleGeneratePrompt(request, response) {
       return;
     }
 
-    if (!process.env.OPENAI_API_KEY) {
-      sendJson(response, 503, {
-        error:
-          "Falta configurar OPENAI_API_KEY. El generador local sigue disponible."
-      });
-      return;
-    }
+    const model = pickModel(body.model);
 
-    const requestedModel =
-      body.model || process.env.OPENAI_MODEL || "gpt-5.6-luna";
-    const model = allowedModels.has(requestedModel)
-      ? requestedModel
-      : "gpt-5.6-luna";
-
-    const apiResponse = await postOpenAiResponses({
-        model,
-        reasoning: { effort: "low" },
-        input: [
-          {
-            role: "developer",
-            content:
-              `You are an expert prompt engineer for AI video generation models such as Seedance, Veo, Kling, Runway, Pika, and Sora. Rewrite the user's scene into one production-ready English prompt. Keep exact spoken dialogue in the user's original language inside quotes. Be concrete, cinematic when useful, and strict about identity, product labels, continuity, camera movement, natural gestures, and no cuts. Do not include explanations, markdown headings, or alternatives. Follow the reference prompt playbook below whenever it applies.\n\nREFERENCE PROMPT PLAYBOOK:\n${promptLibrary}`
-          },
-          {
-            role: "user",
-            content: `User settings as JSON:\n${JSON.stringify(
+    const text = await askClaude({
+      model,
+      system:
+        `You are an expert prompt engineer for AI video generation models such as Seedance, Veo, Kling, Runway, Pika, and Sora. Rewrite the user's scene into one production-ready English prompt. Keep exact spoken dialogue in the user's original language inside quotes. Be concrete, cinematic when useful, and strict about identity, product labels, continuity, camera movement, natural gestures, and no cuts. Do not include explanations, markdown headings, or alternatives. Follow the reference prompt playbook below whenever it applies.\n\nREFERENCE PROMPT PLAYBOOK:\n${promptLibrary}`,
+      user: `User settings as JSON:\n${JSON.stringify(
               { settings, projectContext: body.projectContext || {} },
               null,
               2
             )}\n\nLocal template draft:\n${body.localPrompt || ""}\n\nCreate the final prompt now.`
-          }
-        ]
     });
 
-    const payload = apiResponse.payload;
-
-    if (!apiResponse.ok) {
-      sendJson(response, apiResponse.status, {
-        error:
-          payload.error?.message ||
-          "OpenAI no pudo generar el prompt en este momento."
-      });
-      return;
-    }
-
     sendJson(response, 200, {
-      prompt: extractOutputText(payload) || body.localPrompt || "",
+      prompt: text || body.localPrompt || "",
       model
     });
   } catch (error) {
@@ -644,19 +538,7 @@ async function handleAssistantChat(request, response) {
       return;
     }
 
-    if (!process.env.OPENAI_API_KEY) {
-      sendJson(response, 503, {
-        error:
-          "Falta configurar OPENAI_API_KEY. El asistente necesita IA para conversar."
-      });
-      return;
-    }
-
-    const requestedModel =
-      body.model || process.env.OPENAI_MODEL || "gpt-5.6-luna";
-    const model = allowedModels.has(requestedModel)
-      ? requestedModel
-      : "gpt-5.6-luna";
+    const model = pickModel(body.model);
 
     const conversation = messages
       .filter((message) => ["user", "assistant"].includes(message.role))
@@ -684,38 +566,18 @@ ${body.currentPrompt || ""}`
 Project and video context:
 ${JSON.stringify(contextForAssistant, null, 2)}`;
 
-    const apiResponse = await postOpenAiResponses({
-        model,
-        reasoning: { effort: "low" },
-        input: [
-          {
-            role: "developer",
-            content:
-              `Your name is Lía. You are a senior creative director, video advertising strategist, social media marketer, and expert AI video prompt engineer. Speak Spanish in the chat. Format reply with short readable paragraphs separated by blank lines; use compact numbered lines when listing recommendations; avoid one long paragraph. Help the user define a high-converting video concept: target audience, hook, promise, visual proof, product behavior, camera, light, gesture, rhythm, dialogue, and platform fit. Ask concise questions when key information is missing. When the user clearly approves, says to generate the final version, or the conversation has reached a concrete agreement, include a production-ready English AI video prompt in final_prompt. The final prompt must be precise, realistic, continuous-shot friendly, commercially useful, and strict about identity, product labels, natural movement, lip sync, no cuts, and common AI video failure guards. Preserve exact spoken dialogue in the original language inside quotes. When the active task is video_plan, help build a complete Spanish production plan for the selected video. On agreement, return that plan in video_plan with a practical scene-by-scene structure: objective, audience, platform, hook, scene order, visual direction, spoken or on-screen text, proof, CTA, and production notes. Return only valid JSON with this shape: {\"reply\":\"Spanish chat reply\",\"final_prompt\":\"English final prompt or empty string\",\"video_plan\":\"Spanish video plan or empty string\"}. Do not include markdown. Follow the reference prompt playbook below whenever it applies.\n\nREFERENCE PROMPT PLAYBOOK:\n${promptLibrary}`
-          },
-          {
-            role: "user",
-            content: `Active assistant task: ${assistantTask}\n\n${sceneContextBlock}\n\nConversation:\n${JSON.stringify(
+    const text = await askClaude({
+      model,
+      system:
+        `Your name is Lía. You are a senior creative director, video advertising strategist, social media marketer, and expert AI video prompt engineer. Speak Spanish in the chat. Format reply with short readable paragraphs separated by blank lines; use compact numbered lines when listing recommendations; avoid one long paragraph. Help the user define a high-converting video concept: target audience, hook, promise, visual proof, product behavior, camera, light, gesture, rhythm, dialogue, and platform fit. Ask concise questions when key information is missing. When the user clearly approves, says to generate the final version, or the conversation has reached a concrete agreement, include a production-ready English AI video prompt in final_prompt. The final prompt must be precise, realistic, continuous-shot friendly, commercially useful, and strict about identity, product labels, natural movement, lip sync, no cuts, and common AI video failure guards. Preserve exact spoken dialogue in the original language inside quotes. When the active task is video_plan, help build a complete Spanish production plan for the selected video. On agreement, return that plan in video_plan with a practical scene-by-scene structure: objective, audience, platform, hook, scene order, visual direction, spoken or on-screen text, proof, CTA, and production notes. Return only valid JSON with this shape: {\"reply\":\"Spanish chat reply\",\"final_prompt\":\"English final prompt or empty string\",\"video_plan\":\"Spanish video plan or empty string\"}. Do not include markdown. Follow the reference prompt playbook below whenever it applies.\n\nREFERENCE PROMPT PLAYBOOK:\n${promptLibrary}`,
+      user: `Active assistant task: ${assistantTask}\n\n${sceneContextBlock}\n\nConversation:\n${JSON.stringify(
               conversation,
               null,
               2
             )}`
-          }
-        ]
     });
 
-    const payload = apiResponse.payload;
-
-    if (!apiResponse.ok) {
-      sendJson(response, apiResponse.status, {
-        error:
-          payload.error?.message ||
-          "OpenAI no pudo responder al asistente en este momento."
-      });
-      return;
-    }
-
-    const parsed = parseAssistantOutput(extractOutputText(payload));
+    const parsed = parseAssistantOutput(text);
 
     sendJson(response, 200, {
       reply: String(parsed.reply || "").trim(),
@@ -759,6 +621,10 @@ async function serveStatic(request, response) {
   }
 }
 
+const storage = createStorage(mediaRoot);
+const provider = createProvider({ pool: getPool() });
+const routes = createRoutes({ pool: getPool(), storage, provider, readJson, sendJson, sendError, responseHeaders, maxUploadBytes, maxUploadVideoBytes, askClaude, pickModel });
+
 const server = createServer((request, response) => {
   let pathname = "/";
 
@@ -771,20 +637,64 @@ const server = createServer((request, response) => {
   }
 
   if (!isAuthorized(request)) {
+    if (limiter("auth_fail", clientKey(request))) {
+      sendText(response, 429, "Demasiados intentos. Espera un minuto.");
+      return;
+    }
     sendUnauthorized(response);
     return;
   }
 
-  if (pathname.startsWith("/api/") && isRateLimited(request)) {
+  if (
+    pathname.startsWith("/api/") &&
+    (limiter(rateBucket(request, pathname), clientKey(request)) ||
+      (request.method === "POST" && pathname === "/api/jobs" && limiter("spend", clientKey(request))))
+  ) {
     sendJson(response, 429, { error: "Demasiadas solicitudes. Intenta de nuevo en un minuto." });
     return;
   }
 
-  if (pathname === "/api/studio" && ["GET", "PUT"].includes(request.method || "")) {
-    void handleStudio(request, response);
+  if (pathname === "/api/health" && request.method === "GET") {
+    void handleHealth(response);
     return;
   }
 
+  if (pathname === "/api/studio") {
+    if (request.method === "GET") {
+      void handleStudioGet(response);
+      return;
+    }
+    if (request.method === "PUT") {
+      sendJson(response, 410, {
+        error: "Guardado global retirado. Recarga la página para usar la versión actual."
+      });
+      return;
+    }
+  }
+
+  const entityRoute = pathname.match(/^\/api\/([a-z]+)\/([^/]+)$/);
+  if (entityRoute && request.method === "PUT" && isKind(entityRoute[1])) {
+    let entityId;
+    try {
+      entityId = decodeURIComponent(entityRoute[2]);
+    } catch {
+      sendJson(response, 400, { error: "Identificador invalido." });
+      return;
+    }
+    void handleEntitySave(request, response, entityRoute[1], entityId);
+    return;
+  }
+
+  void routes(request, response, new URL(request.url || "/", "http://localhost"))
+    .then((handled) => {
+      if (!handled) {
+        routeRest(request, response, pathname);
+      }
+    })
+    .catch((error) => sendError(response, error, "Solicitud invalida."));
+});
+
+function routeRest(request, response, pathname) {
   if (request.method === "POST" && pathname === "/api/assistant-chat") {
     void handleAssistantChat(request, response);
     return;
@@ -806,8 +716,44 @@ const server = createServer((request, response) => {
   }
 
   sendText(response, 405, "Method not allowed");
+}
+
+try {
+  // Candado: contra una base que no es local, las migraciones nunca se aplican solas al arrancar.
+  const pending = await pendingMigrations();
+  if (pending.length && !isLocalDatabase() && process.env.MIGRATE_ON_START !== "true") {
+    console.error(
+      `Hay migraciones pendientes (${pending.join(", ")}) y la base no es local. ` +
+        "Respalda con mysqldump y ejecuta `npm run migrate` (o define MIGRATE_ON_START=true)."
+    );
+    process.exit(1);
+  }
+  const applied = await migrate();
+  if (applied.length) {
+    console.log(`Migraciones aplicadas: ${applied.join(", ")}`);
+  }
+} catch (error) {
+  console.error(`No se pudo preparar la base de datos: ${error.message}`);
+  process.exit(1);
+}
+
+server.listen(port, host, () => {
+  console.log(`BDK Creative Studio listo en http://${host === "0.0.0.0" ? "localhost" : host}:${port}`);
+  console.log(modeInfo().note);
 });
 
-server.listen(port, () => {
-  console.log(`Prompt Studio listo en http://localhost:${port}`);
-});
+// Un error suelto de una solicitud no debe tumbar el proceso (el worker corre aquí dentro); queda en el registro.
+process.on("uncaughtException", (error) => console.error(`uncaughtException: ${error?.stack || error}`));
+process.on("unhandledRejection", (reason) => console.error(`unhandledRejection: ${reason?.stack || reason}`));
+
+// El worker corre en este mismo proceso (WORKER_INLINE=false lo desactiva). Toda su corrección vive en la base.
+const worker = process.env.WORKER_INLINE === "false" ? null : createWorker({ pool: getPool(), provider, storage });
+worker?.start();
+
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.once(signal, async () => {
+    await worker?.stop();
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  });
+}

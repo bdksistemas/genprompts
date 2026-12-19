@@ -2,6 +2,139 @@
 
 Fecha: 2026-08-08
 
+> Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
+
+## 2026-12-19 · Auditoría `/code-review high`: lotes A y B corregidos (sin commit)
+
+Hallazgos 1, 2, 3, 6, 7, 8 y 10 de la auditoría. Pruebas nuevas en `tests/review-fixes.test.mjs`.
+- **#1** `server.mjs`: `decodeURIComponent` del id en `PUT /api/<tipo>/<id>` con try/catch ⇒ 400 (antes `%zz` tumbaba el proceso y el worker). Verificado en el servidor real (400 y `/api/health` 200). Añadidos `uncaughtException` y `unhandledRejection`: solo registran el error y no cierran el proceso.
+- **#2** `server/assets.mjs` `contentDisposition()`: `filename` en ASCII, nombre real en `filename*`. Antes, un nombre con letras fuera de Latin-1 daba 500 al ver o descargar el asset.
+- **#3** `server/worker.mjs` `applyJournal`: recuerda el offset en bytes de la bitácora (por instancia); solo lee lo nuevo y deja sin consumir una línea incompleta. Si una línea falla en la base, el offset no avanza. Pendiente: rotar/truncar el archivo (no se hizo).
+- **#6** `server/worker.mjs`: la descarga (`downloading`) renueva `locked_until` cada `claimLockMs/3`, con tope `maxHoldMs` (30 min). El control de la prueba reproduce el `Duplicate entry ... uq_variants_output` del hallazgo.
+- **#7** `server/storage.mjs` `readSniffBuffer()`: un MP4/MOV de más de 32 MB ya no se carga entero; se recorren las cajas de primer nivel y solo se leen `ftyp` y `moov` (tope 64 MB). Lo que no es MP4 se sigue leyendo completo, acotado por el tope de bytes.
+- **#8** `public/video.js` `loadTakes`: si llega una carga durante otra, se marca `reload` y se repite al terminar (antes se descartaba y quedaba la lista vieja tras Aprobar).
+- **#10** `tests/money`, `video-rules` y `crop`: importan `./helpers/no-network.mjs` primero.
+- **#9** (con OK del usuario) `server/costs.mjs` `committed()` acepta `currency` y `createJob` (`server/jobs.mjs`) le pasa la moneda del tope: antes sumaba MXN+USD en una cifra y bloqueaba altas válidas o dejaba pasar gasto. Consecuencia: un tope en USD solo cuenta gasto en USD (lo que esté en otra moneda no cuenta contra él). `costSummary` ya separaba por moneda.
+- Verificado: `npm run check` 57 archivos, `npm test` 154/154.
+
+Pendiente, bloqueantes del modo real (decidido: no ahora): **#5** `settleRemoteCost` confía en un costo de unidad no verificada y libera la reserva ⇒ resolver con el transporte real a APIMart, cuando se verifique si devuelve moneda o créditos; **#4** el limitador usa `remoteAddress` y detrás del proxy de Dokploy todos comparten cubeta ⇒ `TRUSTED_PROXY` antes de exponer el despliegue. Idea sin hacer: que `ENABLE_LIVE_GENERATION` no arranque sin `TRUSTED_PROXY` ni con la unidad del costo sin verificar.
+
+## 2026-12-19 · Etapa 2: video por escena (proveedor SIMULADO)
+
+Spec `docs/superpowers/specs/2026-12-18-etapa2-video-design.md`, plan `docs/superpowers/plans/2026-12-18-etapa2-video.md` y ledger (rulings y menores diferidos) `docs/superpowers/plans/2026-12-18-etapa2-video.ledger.md`. Sin commit. **No existe transporte real: es imposible gastar.**
+
+Hecho:
+- Migración **006** (esquema de video: tomas, trabajos/cotizaciones de escena, medios de video/audio). Aplicada a la base local `bdk_creative_studio`, a la de pruebas y, el 2026-12-19 con permiso del usuario, a la del servidor (MySQL 8.4.13, `bdkcreative_studio_int`; respaldo previo en `data/backups/pre-006-20261219184104.sql`, 20 tablas; la base del servidor estaba prácticamente vacía; la 006 añadió la tabla `takes`, 7 columnas y 6 tarifas simuladas en `rates`).
+- Medios de video/audio por contenido (MP4/MOV, WAV/MP3; el `Content-Type` miente y no cuenta); duración ilegible ⇒ aviso, nunca excepción (y se cotiza como 30 s, peor caso).
+- Perfiles de 6 modelos como datos (Seedance 2.5, Seedance 2.5 Flash, Veo 3.1 Fast y Quality, Muse Video 2.0 Ext, Kling V4) + reglas de validación (422 antes de reservar dinero, con motivo; lo que la ficha no dice = no admitido). Adaptador puro con cuatro traductores de cuerpo. Kling `keyframe` fuera de esta etapa.
+- Cotización de escena, trabajo de video de punta a punta con el mismo flujo de la Etapa 1 (un POST por trabajo, libro de costos, topes), tomas (obsoletas si cambia prompt/modelo/parámetros/referencias; una sola aprobada por escena).
+- Lía director (`server/director.mjs`, `POST /api/director/recommend`): las reglas filtran, Lía solo ordena y explica con hechos de la ficha separados de la opinión; ID inventado o JSON roto ⇒ orden por reglas; no crea cotizaciones, trabajos ni costos.
+- UI: pestaña **Producción** (modelo, parámetros, casillas por rol, cotización, tomas, comparar, aprobar), botón **Recomendar modelos** (Producción y vista Video) y **Usar como primer fotograma** en el diálogo de imagen. `public/video.js` nuevo.
+- Revisión de Fable sobre trabajos/worker/costos: 6 hallazgos corregidos con TDD (`tests/video-jobs-review.test.mjs`). Menores diferidos en el ledger.
+- Revisión final del branch (Fable, solo lectura): 0 Critical; se corrigieron 6 hallazgos (Kling con fotogramas descartaba la proporción sin aviso; el sniff aceptaba texto como MP3/MP4; etiquetado de Lía como «dato de la ficha»; cotización/errores tardíos pintados en otra escena; referencias guardadas con estado viejo; panel de Lía sin limpiar y avisos pisados). Menores diferidos (carga de tomas con candado booleano, `MAX_UPLOAD_*` no numérico, duración enorme, límites de ficha sin validar, tarifa por segundo sin API, entre otros) en el ledger.
+- Verificado: `npm run check` 56 archivos, `npm test` 145/145; navegador (1440 y 1180 px): 6 modelos, subidas MP4+WAV+PNG, cotizar/generar, comparar, aprobar, obsoleta, recarga, Actividad, recomendar con y sin clave, primer fotograma. Capturas en `.impeccable/review/`.
+
+Simulado (no probado con APIMart real): todo; el clip es `server/providers/fixtures/sim-clip.mp4`. Una toma simulada **sí** se puede aprobar (si no, el criterio de salida no se prueba sin gastar); la etiqueta SIMULADA permanece y la Etapa 3 deberá negarse a exportarla.
+
+Riesgos y pendientes:
+- Fichas incompletas: Kling V4 sin respuesta de creación ni ruta del resultado documentadas; Veo sin ruta del resultado; Muse sin valores de `role`; formatos de archivo no documentados en Muse y Kling. Detalle por modelo en `docs/proveedores.md`.
+- Subida de referencias a APIMart (o URL pública firmada) y filtro anti-SSRF de descarga: se diseñan con el transporte real (redirección manual, 0 reintentos, `Idempotency-Key`).
+- Tarifas y topes sin pantalla (solo API). Topes iniciales (2/10/20 USD) a revisar antes de activar el modo real; `ENABLE_LIVE_GENERATION` no debe arrancar sin `APP_PASSWORD`.
+- Para el transporte real: `resolveReferences` debe rechazar imágenes SIMULADO como primer fotograma; en Windows un `rename` sobre un clip simulado abierto podría fallar (solo simulador).
+- Lía director sin probar con `ANTHROPIC_API_KEY` real (la ruta con Lía se probó con respuesta falsa en pruebas y simulada en navegador).
+- Revertir: `git checkout` de los archivos tocados y borrar los nuevos; la 006 queda en la base local (tablas/columnas nuevas a mano).
+
+## 2026-12-18 · DESIGN.md y revisión final (Impeccable)
+
+- Creado `DESIGN.md` (North Star "La Sala de Control") y `.impeccable/design.json`, derivados del build.
+- Finish reviewer aplicado (sin captura nueva): foco de campos 2px rojo, hover de botones en tinta (rojo solo para primaria), chips sin verificar/parcial/fallido distintos, favoritos con icono CSS de 32px, `aria-pressed` en segmentados, un solo `role=status`, Lía compacta a ≤1180px, etiquetas de ajustes 128px.
+- Decisiones aplicadas: rojo solo en fila activa del menú, una primaria por zona y filete de Lía (pestañas/segmentados activos en tinta, burbuja del operador #2f2f3d); duplicar generación usa diálogo propio con costo (sin `confirm()`/`alert()`); en Imágenes solo Generar es primaria y lleva el total.
+- Verificado en navegador (1440 y 1180px; capturas `.impeccable/review/v2-*` y `v3-*`): Escena, Imágenes, Actividad y diálogo de duplicado (cancelar/confirmar). Quedaron 4 imágenes simuladas de prueba en la base local de desarrollo. A 1180px el compositor de Lía va en una fila.
+- Menores sin hacer: estado vacío de la consola de prompt, tabs ARIA completos, duración "8 seconds" en inglés en la UI.
+
+## 2026-12-18 · Etapa 1: imagen de extremo a extremo (proveedor SIMULADO)
+
+Plan revisado por Fable (cobros/costos) antes de codificar; decisiones del usuario: desarrollo contra MySQL local, costo desconocido exige cota manual, presets como datos + vista previa (archivo recortado exacto en Etapa 3), modelo `gpt-image-2-official` (el de la ficha; sin verificar), topes iniciales USD 2/trabajo, 10/proyecto, 20/mes estrictos.
+
+Hecho (nada contra APIMart real; **no existe el transporte HTTPS real**, es imposible gastar):
+- Migraciones **003–005** (medios/imágenes/presets; cotizaciones/trabajos/tareas/eventos; tarifas/topes/libro de costos). Aplicadas **solo** a la base local `bdk_creative_studio` y a la de pruebas. **Aplicadas también a la base del servidor (MySQL 8.4.13) el 2026-12-18 con permiso**, con respaldo previo en `data/backups/` (volcado por script mysql2; la base estaba vacía).
+- Candado: con migraciones pendientes y `DB_HOST` no local, `npm start` se niega; usar `npm run migrate` (o `MIGRATE_ON_START=true`).
+- Cotización congelada (modelo, prompt, referencias, tarifa; vigencia 15 min; se invalida si cambia algo). Trabajo idempotente (`quote_id` y `Idempotency-Key` únicos), reserva en el libro y topes con mutex transaccional.
+- Worker (en el mismo proceso; `npm run worker` aparte con `WORKER_INLINE=false`): **un solo POST por trabajo**, intento registrado antes del POST, bitácora en disco antes de escribir el ID en la base, "Envío por verificar" ante 5xx/timeout/200 sin ID/proceso muerto, sondeo con espera creciente, "Demorado" sin fallar por tiempo, descarga streaming validada por contenido, URL vencida => reconsulta (no regenera), Parcial recuperable, cargo confirmado reemplaza la reserva, fallo sin costo reportado => "sin confirmar".
+- Medios privados con `Range` (200/206/416), cubetas de rate limit (api/media/upload/spend/auth_fail), subida binaria validada (PNG/JPEG/WebP). Galería, presets (1080×1350, 1080×1920, 1600×900 con guía 1200×400, 900×1200, 1200×400), punto focal y aviso de ampliación (`public/crop.js`).
+- Catálogo versionado y **recomendador por reglas** (`server/catalog.mjs`): con un solo modelo de imagen dice que es el único con adaptador; aporta de verdad desde la Etapa 2. Selector de escena renombrado "Estilo de redacción del prompt" (sigue separado del modelo de producción).
+- UI: pestañas Imágenes y Actividad (cotización, qué se enviará, galería, ampliar, conciliar, cerrar con evidencia, recuperar). Verificada en navegador (1440 px).
+- Pruebas: `npm test` 60/60 (dinero, sniff, catálogo/adaptador, almacén/Range, candado de red, flujos y **conteo de POST** en cada fallo, dos workers, muertes de proceso). `npm run check` OK. HTTP probado contra servidor local (flujo completo, Range, subida, 400 sin Idempotency-Key).
+
+Verificado con simulador / medios locales / APIMart real: simulador sí; medios locales sí (PNG generados y subidos); APIMart real **no**.
+
+Riesgos y pendientes:
+- Cobro huérfano residual: si se pierde la respuesta del POST no hay forma automática de saberlo (APIMart no documenta idempotencia remota); queda visible y se resuelve a mano con el panel del proveedor.
+- Por verificar en la doc: unidad de `cost`/`credits_cost`, cadencia de sondeo, hosts del CDN de resultados, si la tarea da URLs nuevas, webhook, `account/*`, subida de referencias (`uploads/images`), si `gpt-image-2` y `-official` tienen precio distinto.
+- Referencias hacia el proveedor (URL firmada pública vs subida a APIMart) y filtro anti-SSRF de descarga: se diseñan con el transporte real. No se limpian EXIF.
+- Pendiente de la etapa: contexto de imagen en Lía (hoy se pega el prompt a mano), tarifas/topes sin pantalla (solo API), miniaturas, `DESIGN.md` + finish reviewer de Impeccable.
+- `MEDIA_ROOT` necesita volumen persistente en Dokploy y respaldo coordinado con la base.
+- Revertir: `git checkout` de los archivos tocados y borrar los nuevos; las tablas 003–005 quedan huérfanas en la base local (`DROP` manual).
+
+## 2026-12-18 · APIMart: documentación y recomendador de modelo
+
+- Docs guardadas en `docs/proveedores.md` (URL del portal, contrato leído, modelos verificados, páginas pendientes). Portal: https://docs.apimart.ai/es (índice para agentes: /llms.txt). Nada probado contra la API real.
+- Hallazgo: la ficha de imagen usa `gpt-image-2-official` (el documento de requisitos decía `gpt-image-2`). Video verificado solo `veo3.1-lite`; Seedance y Kling constan en el índice, sin ficha leída.
+- Requisito nuevo del usuario: el sistema debe **recomendar el mejor modelo según lo que se quiera crear**. No se casa con Seedance: el catálogo versionado de modelos llevará capacidades y un recomendador por reglas explicables. El selector de redacción de prompts (Seedance, Veo, Kling...) sigue separado del modelo de producción.
+
+## 2026-12-18 · Vista de Escena rediseñada
+
+- Solo `public/index.html` y `public/styles.css` (ids y `data-*` intactos; `app.js` solo cambia el texto restaurado del botón: "Refinar con Lía"). Mismo mundo visual BDK Suite; no se tocó DESIGN.md.
+- Disposición: guion + configuración a la izquierda, **prompt en inglés fijo (sticky) a la derecha** con Generar local / Refinar con Lía / Copiar, nivel de detalle y modelo de Lía junto al resultado. Bajo 800 px de contenido se apila: guion, prompt, configuración.
+- Configuración en 4 grupos (Producción, Cámara y estilo, Gesto/voz/música, Reglas finas) como lista etiqueta + control, para no recortar opciones largas. Copy aclarado: "Tipo de escena" (antes Formato), "Proporción" (antes Formato video).
+- Verificado en 1440, 1920 y 1180 con datos locales. Sin finish reviewer ni documenter (extensión de un mundo ya establecido). Detector: solo Inter y mayúsculas en títulos (línea BDK Suite fijada por el usuario).
+- Conocido: en escenas antiguas con `action` vacío el select Gesto sale en blanco (dato guardado, no el diseño). Falta revisar pantallas <1180 (Lía debajo) y escenas con campos condicionales visibles.
+
+## 2026-12-18 · Migración 002 aplicada al servidor
+
+- `npm run migrate` sobre `bdkcreative_studio_int` (MySQL 8.4.13): `002_brands.sql` aplicada; tabla `brands` y `projects.brand_id` existen. Base vacía antes y después (0 filas), por eso no hubo `mysqldump`.
+
+## 2026-12-18 · Lía usa la API de Claude (sin probar con clave real)
+
+- `server.mjs`: `postOpenAiResponses` → `postAnthropic` (`POST api.anthropic.com/v1/messages`, `https.request` para conservar el CA extra de desarrollo; sin dependencia nueva) + `askClaude()` que devuelve solo los bloques `text`. Los 3 endpoints (`/api/assistant-chat`, `/api/suggest-settings`, `/api/generate-prompt`) la usan. Misma forma de respuesta hacia el navegador.
+- Modelos permitidos: `claude-opus-5-5` (defecto), `claude-sonnet-5-5`, `claude-haiku-5-5`; `ANTHROPIC_MODEL` cambia el defecto. `effort: "low"`, `max_tokens` 16000, caché de prompt automática (la guía de prompts va en `system`), `ANTHROPIC_TIMEOUT_MS` (90 s).
+- Se envía `fallbacks: "default"` con la cabecera beta `server-side-fallback-2026-07-01` (no en Haiku). Rechazo (`stop_reason: refusal`) → 422 con mensaje claro. 401/403 de Anthropic → 502 (para que el navegador no pida credenciales).
+- UI: selector "Modelo de Lía" y botón "Lía"; `.env.example` y README con `ANTHROPIC_API_KEY`.
+- Pendiente: probar con una clave real (la forma de `fallbacks`/cabecera beta no se pudo validar sin clave; si da 400, quitarlos de `askClaude`/`postAnthropic`). Poner un tope de gasto mensual en Console.
+
+## 2026-12-18 · Panel nuevo (menú, centro, Lía) y nivel Marca
+
+- Hecho: migración `002_brands.sql` (tabla `brands`, `projects.brand_id`), API `brands`, árbol Marca > Proyecto > Video > Escena en el menú izquierdo con altas "+", migas, vista Marca, Lía a la derecha con su contexto. Estilo BDK Suite (rojo, menú oscuro, Barlow Condensed + Inter en `public/fonts/`, licencia OFL, servidas desde el propio servidor por la CSP). Pruebas: 7/7; probado en navegador (crear marca, proyecto, video, escena y recargar).
+- Corregido de paso: el selector Gesto salía vacío (nunca se llenaba).
+- Pendiente: aplicar `002` en la base del servidor (`npm run migrate` o arrancar la app); cambiar Lía de OpenAI a Claude (backend + textos ChatGPT del panel); pulir la vista de escena (sigue siendo el formulario anterior reacomodado); revisión final de Impeccable (finish reviewer) y DESIGN.md no ejecutados.
+
+## 2026-12-18 · Decisiones: Lía con Claude y panel nuevo
+
+- Lía pasa de OpenAI/ChatGPT a la API de Claude (`ANTHROPIC_API_KEY` de Console, solo backend). La suscripción no sirve desde un servidor propio; el plan Max (confirmado por el usuario) da créditos de API mensuales que sí cubren esa clave (vincular organización de Console, 7 días de espera). Implementación pendiente.
+- Navegación: Marca > Proyecto > Video > Escena (nivel Marca nuevo: tabla `brands` y `projects.brand_id`, pendiente). Panel: menú izquierdo, contenido al centro, Lía a la derecha. Solo escritorio.
+- Se creó `PRODUCT.md` (Impeccable). Línea visual: la del panel BDK Suite (captura del usuario).
+
+## 2026-12-18 · Conexión a MySQL 8.4 del servidor
+
+- La app lee `DB_HOST/DB_PORT/DB_USER/DB_PASSWORD/DB_NAME` (ya no `DATABASE_URL`). Host no local => TLS (`rejectUnauthorized:false`: cifra, no verifica el certificado autofirmado; fijar CA si el puerto queda expuesto). MySQL 8 sin TLS falla con `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`.
+- `DATABASE_URL_TEST` se conserva: las pruebas siguen usando una base aparte en MySQL local (Laragon 5.7). Base única en el servidor; respaldo `mysqldump` antes de cada despliegue con migraciones.
+- Pendiente: la base del servidor está vacía; las migraciones corren al primer `npm start`/`npm run migrate`.
+
+## 2026-12-18 · Etapa 0 y 0b (base MySQL)
+
+Diagnóstico y plan: `BDK-CREATIVE-STUDIO-MEJORADO.md` (requisitos) y la conversación de revisión. Decisiones: MySQL (con `mysql2`, única dependencia, versión fija), frontend servido por el mismo Node (sin Vercel), datos de prueba anteriores descartados (arranque desde cero).
+
+Hecho:
+- `data/studio.json` ya no se usa. Datos en MySQL: tablas `projects`, `videos`, `scenes` (`server/migrations/001_init.sql`), con `revision` por fila.
+- Guardado por entidad: `PUT /api/{projects|videos|scenes}/:id`. Revisión vieja devuelve 409. Texto demasiado largo devuelve 422 (ya no se recorta en silencio). `scene.settings` se guarda completo como JSON.
+- `PUT /api/studio` global devuelve 410. `GET /api/studio` sigue entregando el árbol anidado. Nuevo `GET /api/health`.
+- Frontend: `saveStudio()` envía solo lo que cambió, en cola serializada. Un 409 muestra aviso y no pisa nada.
+- Servidor escucha en 127.0.0.1 salvo `HOST` o `NODE_ENV=production`. Origen permitido solo por `APP_ORIGIN`. Nombre visible: BDK Creative Studio.
+- Pruebas: `npm.cmd test` (5 pruebas, necesitan `DATABASE_URL_TEST`). Probado en navegador: crear proyecto/video/escena, recargar, conflicto entre pestañas.
+
+Pendiente de la revisión (para etapas siguientes): rate limit y ruta de medios con Range, `ENABLE_LIVE_GENERATION` que exija contraseña, descarga segura de resultados, FFmpeg sin shell, respaldo con `mysqldump`, despliegue en Dokploy (`.github/workflows/deploy.yml` del VPS viejo quedó obsoleto), actualizar AGENTS.md/CLAUDE.md con la nueva estructura.
+Siguiente: Etapa 1 (imagen de extremo a extremo con proveedor simulado). Revertir esta etapa: `git checkout` de los archivos y volver a `data/studio.json`, que ya no se actualiza.
+
 ## Estado actual
 
 La V1 de la web ya esta creada y funcionando localmente con servidor Node nativo, sin dependencias externas. El archivo `.env` real ya fue creado y validado con una API key de OpenAI.

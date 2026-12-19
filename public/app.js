@@ -168,11 +168,13 @@ const clean = (value) => String(value || "").trim().replace(/\s+/g, " ");
 const cleanMultiline = (value) => String(value || "").replace(/\r\n?/g, "\n").trim();
 let statusToastTimer = 0;
 const studioState = {
-  data: { version: 1, projects: [] },
+  data: { version: 3, brands: [], projects: [] },
+  activeBrandId: "",
   activeProjectId: "",
   activeVideoId: "",
   activeSceneId: "",
   editingProjectId: "",
+  editingBrandId: "",
   activeView: "scene"
 };
 
@@ -185,6 +187,10 @@ function createId(prefix) {
 
 function now() {
   return new Date().toISOString();
+}
+
+function currentBrand() {
+  return studioState.data.brands.find((brand) => brand.id === studioState.activeBrandId);
 }
 
 function currentProject() {
@@ -212,6 +218,7 @@ function resetAssistantConversation() {
 }
 
 function getProjectContext() {
+  const brand = currentBrand();
   const project = currentProject();
   const video = currentVideo();
   const scene = currentScene();
@@ -221,6 +228,7 @@ function getProjectContext() {
   }
 
   return {
+    brand: brand ? { name: brand.name, description: brand.description } : {},
     project: {
       name: project.name,
       description: project.description,
@@ -262,6 +270,8 @@ function buildProjectPromptContext() {
   }
 
   const parts = [
+    context.brand?.name && `Brand: ${context.brand.name}.`,
+    context.brand?.description && `Brand context: ${context.brand.description}.`,
     `Project: ${context.project.name}.`,
     context.project.description && `Product or service context: ${context.project.description}.`,
     context.project.audience && `Target audience: ${context.project.audience}.`,
@@ -276,17 +286,75 @@ function buildProjectPromptContext() {
   return parts.filter(Boolean).join(" ");
 }
 
-async function saveStudio() {
-  const response = await fetch("/api/studio", {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(studioState.data)
-  });
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data.error || "No se pudo guardar el estudio.");
+// Guardado por entidad: solo se envía lo que cambió, con la revisión que el cliente conoce.
+// Si otra pestaña modificó la misma entidad, el servidor responde 409 y no se pisa nada.
+const studioSynced = new Map();
+let studioSyncQueue = Promise.resolve();
+const studioParentKeys = { projects: "brandId", videos: "projectId", scenes: "videoId" };
+
+function* studioEntities() {
+  for (const brand of studioState.data.brands) {
+    yield ["brands", brand, ""];
   }
-  studioState.data = data;
+  for (const project of studioState.data.projects) {
+    yield ["projects", project, project.brandId];
+    for (const video of project.videos) {
+      yield ["videos", video, project.id];
+      for (const scene of video.scenes) {
+        yield ["scenes", scene, video.id];
+      }
+    }
+  }
+}
+
+function entityFields(entity) {
+  const { revision, updatedAt, videos, scenes, ...fields } = entity;
+  return fields;
+}
+
+function markStudioSynced() {
+  studioSynced.clear();
+  for (const [, entity] of studioEntities()) {
+    studioSynced.set(entity.id, JSON.stringify(entityFields(entity)));
+  }
+}
+
+async function syncStudio() {
+  for (const [kind, entity, parentId] of studioEntities()) {
+    const fields = entityFields(entity);
+    const snapshot = JSON.stringify(fields);
+    if (studioSynced.get(entity.id) === snapshot) {
+      continue;
+    }
+
+    const body = { ...fields, revision: entity.revision };
+    if (studioParentKeys[kind]) {
+      body[studioParentKeys[kind]] = parentId;
+    }
+    const response = await fetch(`/api/${kind}/${encodeURIComponent(entity.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.error || "No se pudo guardar el estudio.");
+    }
+    entity.revision = data.revision;
+    entity.updatedAt = data.updatedAt;
+    studioSynced.set(entity.id, snapshot);
+  }
+}
+
+function saveStudio() {
+  const run = studioSyncQueue.then(syncStudio);
+  studioSyncQueue = run.catch(() => {});
+  return run;
+}
+
+// La elección de producción vive en scene.settings.production y no en el estado del formulario.
+function keepProduction(scene) {
+  return scene.settings?.production ? { production: scene.settings.production } : {};
 }
 
 async function saveActiveScene({ quiet = false } = {}) {
@@ -296,7 +364,7 @@ async function saveActiveScene({ quiet = false } = {}) {
   }
 
   readForm();
-  scene.settings = { ...state };
+  scene.settings = { ...state, ...keepProduction(scene) };
   scene.prompt = $("output").value;
   scene.updatedAt = now();
 
@@ -318,7 +386,7 @@ async function saveActiveSceneSettings({ quiet = false } = {}) {
     return false;
   }
 
-  scene.settings = { ...state };
+  scene.settings = { ...state, ...keepProduction(scene) };
   scene.updatedAt = now();
 
   try {
@@ -333,34 +401,287 @@ async function saveActiveSceneSettings({ quiet = false } = {}) {
   }
 }
 
+const navIcons = {
+  chevron: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>',
+  plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
+  brand: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></svg>',
+  project: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></svg>',
+  video: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></svg>',
+  scene: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="10" width="18" height="10" rx="2"/><path d="m3 10 3-5h4l-3 5M10 10l3-5h4l-3 5"/></svg>'
+};
+// Nodos del menú abiertos por el usuario (clave "nivel:id").
+const navOpen = new Set();
+
+function revealActive() {
+  const s = studioState;
+  for (const [level, id] of [["brand", s.activeBrandId], ["project", s.activeProjectId], ["video", s.activeVideoId]]) {
+    if (id) {
+      navOpen.add(`${level}:${id}`);
+    }
+  }
+}
+
+function navIcon(name) {
+  const span = document.createElement("span");
+  span.className = "nav-icon";
+  span.innerHTML = navIcons[name];
+  return span;
+}
+
+function navRow(level, id, label, { icon, active, onPath, open, linkable = true, data = {} }) {
+  const row = document.createElement("div");
+  row.className = `nav-row nav-level-${level}`;
+  row.classList.toggle("active", active);
+  row.classList.toggle("on-path", onPath && !active);
+
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "nav-toggle";
+  if (level === "scene") {
+    toggle.disabled = true;
+    toggle.tabIndex = -1;
+    toggle.setAttribute("aria-hidden", "true");
+  } else {
+    toggle.dataset.toggle = `${level}:${id}`;
+    toggle.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", `${open ? "Contraer" : "Expandir"} ${label}`);
+    toggle.append(navIcon("chevron"));
+  }
+
+  const link = document.createElement("button");
+  link.type = "button";
+  link.className = "nav-link";
+  link.dataset.nav = level;
+  link.dataset.id = id;
+  Object.assign(link.dataset, data);
+  link.disabled = !linkable;
+  if (active) {
+    link.setAttribute("aria-current", "true");
+  }
+  const text = document.createElement("span");
+  text.textContent = label;
+  link.append(navIcon(icon), text);
+
+  row.append(toggle, link);
+  return row;
+}
+
+function navAdd(kind, parentId, label, data = {}) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `nav-add nav-add-${kind}`;
+  button.dataset.add = kind;
+  button.dataset.parent = parentId;
+  Object.assign(button.dataset, data);
+  const text = document.createElement("span");
+  text.textContent = label;
+  button.append(navIcon("plus"), text);
+  return button;
+}
+
+function renderNav() {
+  const tree = $("navTree");
+  const s = studioState;
+  const { brands, projects } = s.data;
+  tree.innerHTML = "";
+
+  const groups = brands.map((brand) => ({
+    brand,
+    list: projects.filter((project) => project.brandId === brand.id)
+  }));
+  // ponytail: proyectos sin marca (filas anteriores a la migración 002) se agrupan aparte.
+  const orphans = projects.filter((project) => !brands.some((brand) => brand.id === project.brandId));
+  if (orphans.length) {
+    groups.push({ brand: { id: "", name: "Sin marca" }, list: orphans });
+  }
+
+  if (!groups.length) {
+    const empty = document.createElement("p");
+    empty.className = "nav-empty";
+    empty.textContent = "Crea tu primera marca con + para empezar.";
+    tree.appendChild(empty);
+    return;
+  }
+
+  const deepest = s.activeSceneId ? "scene" : s.activeVideoId ? "video" : s.activeProjectId ? "project" : "brand";
+  const isOpen = (level, id) => navOpen.has(`${level}:${id}`);
+
+  for (const { brand, list } of groups) {
+    const brandOpen = isOpen("brand", brand.id);
+    tree.appendChild(
+      navRow("brand", brand.id, brand.name, {
+        icon: "brand",
+        active: deepest === "brand" && s.activeBrandId === brand.id && Boolean(brand.id),
+        onPath: s.activeBrandId === brand.id,
+        open: brandOpen,
+        linkable: Boolean(brand.id)
+      })
+    );
+    if (!brandOpen) {
+      continue;
+    }
+
+    const brandKids = document.createElement("div");
+    brandKids.className = "nav-children";
+    for (const project of list) {
+      const projectOpen = isOpen("project", project.id);
+      brandKids.appendChild(
+        navRow("project", project.id, project.name, {
+          icon: "project",
+          active: deepest === "project" && s.activeProjectId === project.id,
+          onPath: s.activeProjectId === project.id,
+          open: projectOpen
+        })
+      );
+      if (!projectOpen) {
+        continue;
+      }
+
+      const projectKids = document.createElement("div");
+      projectKids.className = "nav-children";
+      for (const video of project.videos) {
+        const videoOpen = isOpen("video", video.id);
+        projectKids.appendChild(
+          navRow("video", video.id, video.title, {
+            icon: "video",
+            active: deepest === "video" && s.activeVideoId === video.id,
+            onPath: s.activeVideoId === video.id,
+            open: videoOpen,
+            data: { project: project.id }
+          })
+        );
+        if (!videoOpen) {
+          continue;
+        }
+
+        const videoKids = document.createElement("div");
+        videoKids.className = "nav-children";
+        video.scenes.forEach((scene, index) => {
+          videoKids.appendChild(
+            navRow("scene", scene.id, `${String(index + 1).padStart(2, "0")} ${scene.name}`, {
+              icon: "scene",
+              active: s.activeSceneId === scene.id,
+              onPath: false,
+              open: false,
+              data: { project: project.id, video: video.id }
+            })
+          );
+        });
+        videoKids.appendChild(navAdd("scene", video.id, "Escena", { project: project.id }));
+        projectKids.appendChild(videoKids);
+      }
+      projectKids.appendChild(navAdd("video", project.id, "Video"));
+      brandKids.appendChild(projectKids);
+    }
+    if (brand.id) {
+      brandKids.appendChild(navAdd("project", brand.id, "Proyecto"));
+    }
+    tree.appendChild(brandKids);
+  }
+}
+
+function renderCrumbs() {
+  const nav = $("crumbs");
+  nav.innerHTML = "";
+  const levels = [
+    ["brand", currentBrand()?.name],
+    ["project", currentProject()?.name],
+    ["video", currentVideo()?.title],
+    ["scene", currentScene()?.name]
+  ].filter(([, label]) => label);
+
+  if (!levels.length) {
+    const empty = document.createElement("span");
+    empty.textContent = "Sin selección";
+    nav.appendChild(empty);
+    return;
+  }
+
+  levels.forEach(([level, label], index) => {
+    const last = index === levels.length - 1;
+    const item = document.createElement(last ? "span" : "button");
+    item.textContent = label;
+    if (last) {
+      item.setAttribute("aria-current", "page");
+    } else {
+      item.type = "button";
+      item.dataset.crumb = level;
+    }
+    nav.appendChild(item);
+  });
+}
+
 function renderProductionContext() {
-  const project = currentProject();
-  const video = currentVideo();
-  const scene = currentScene();
-  fillProductionSelect(
-    "projectSelect",
-    studioState.data.projects,
-    studioState.activeProjectId,
-    "Selecciona un proyecto"
+  renderNav();
+  renderCrumbs();
+  const names = [currentBrand()?.name, currentProject()?.name, currentVideo()?.title, currentScene()?.name].filter(
+    Boolean
   );
-  fillProductionSelect(
-    "videoSelect",
-    project?.videos || [],
-    studioState.activeVideoId,
-    project ? "Selecciona un video" : "Selecciona primero un proyecto",
-    !project
-  );
-  fillProductionSelect(
-    "sceneSelect",
-    video?.scenes || [],
-    studioState.activeSceneId,
-    video ? "Selecciona una escena" : "Selecciona primero un video",
-    !video
-  );
-  $("newVideoBtn").disabled = !project;
-  $("newSceneBtn").disabled = !video;
-  $("openProjectsBtn").textContent = project ? "Gestionar" : "Crear proyecto";
+  $("assistantContext").textContent = names.length
+    ? `Contexto: ${names.join(" › ")}`
+    : "Sin contexto. Crea o elige una marca en el menú.";
   renderWorkspaceViews();
+}
+
+// Navega a un nodo del árbol: guarda la escena abierta y carga la nueva.
+async function goTo({ brandId, projectId = "", videoId = "", sceneId = "", view }) {
+  await saveActiveScene({ quiet: true });
+  const project = studioState.data.projects.find((item) => item.id === projectId);
+  studioState.activeBrandId = brandId ?? project?.brandId ?? "";
+  studioState.activeProjectId = projectId;
+  studioState.activeVideoId = videoId;
+  studioState.activeSceneId = sceneId;
+  studioState.activeView = view;
+  revealActive();
+  loadActiveScene();
+  renderProductionContext();
+}
+
+async function openFromNav(data) {
+  if (data.nav === "brand") {
+    await goTo({ brandId: data.id, view: "brand" });
+  } else if (data.nav === "project") {
+    await goTo({ projectId: data.id, view: "project" });
+  } else if (data.nav === "video") {
+    await goTo({ projectId: data.project, videoId: data.id, view: "video" });
+  } else if (data.nav === "scene") {
+    await goTo({ projectId: data.project, videoId: data.video, sceneId: data.id, view: "scene" });
+  }
+}
+
+async function addFromNav(data) {
+  if (data.add === "project") {
+    await goTo({ brandId: data.parent, view: "brand" });
+    openProjectDialog(null);
+  } else if (data.add === "video") {
+    await goTo({ projectId: data.parent, view: "project" });
+    openVideoDialog();
+  } else if (data.add === "scene") {
+    await goTo({ projectId: data.project, videoId: data.parent, view: "video" });
+    await createScene();
+  }
+}
+
+function renderChildList(container, items, labelOf, emptyText, onPick) {
+  container.innerHTML = "";
+  if (!items.length) {
+    const empty = document.createElement("p");
+    empty.className = "view-empty";
+    empty.textContent = emptyText;
+    container.appendChild(empty);
+    return;
+  }
+  for (const item of items) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "child-item";
+    button.textContent = labelOf(item);
+    button.addEventListener("click", () => {
+      void onPick(item);
+    });
+    container.appendChild(button);
+  }
 }
 
 function makeDetail(label, value) {
@@ -374,11 +695,50 @@ function makeDetail(label, value) {
   return item;
 }
 
+function renderBrandDetails() {
+  const brand = currentBrand();
+  const container = $("brandDetails");
+  container.innerHTML = "";
+  $("editBrandBtn").disabled = !brand;
+  $("brandNewProjectBtn").disabled = !brand;
+
+  if (!brand) {
+    const empty = document.createElement("p");
+    empty.className = "view-empty";
+    empty.textContent = "Crea tu primera marca para empezar a producir.";
+    const create = document.createElement("button");
+    create.type = "button";
+    create.className = "primary";
+    create.textContent = "Crear marca";
+    create.addEventListener("click", () => openBrandDialog(null));
+    container.append(empty, create);
+    renderChildList($("brandProjects"), [], () => "", "Los proyectos de la marca aparecerán aquí.", () => {});
+    return;
+  }
+
+  container.append(makeDetail("Marca", brand.name), makeDetail("Qué la distingue", brand.description));
+  renderChildList(
+    $("brandProjects"),
+    studioState.data.projects.filter((project) => project.brandId === brand.id),
+    (project) => project.name,
+    "Aún no hay proyectos en esta marca.",
+    (project) => goTo({ projectId: project.id, view: "project" })
+  );
+}
+
 function renderProjectDetails() {
   const project = currentProject();
   const container = $("projectDetails");
   container.innerHTML = "";
   $("editProjectTabBtn").disabled = !project;
+  $("projectNewVideoBtn").disabled = !project;
+  renderChildList(
+    $("projectVideos"),
+    project?.videos || [],
+    (video) => video.title,
+    "Aún no hay videos en este proyecto.",
+    (video) => goTo({ projectId: project.id, videoId: video.id, view: "video" })
+  );
 
   if (!project) {
     const empty = document.createElement("p");
@@ -401,7 +761,7 @@ function renderProjectDetails() {
 function renderVideoDetails() {
   const video = currentVideo();
   const form = $("videoDetailsForm");
-  $("createVideoPlanBtn").disabled = !video;
+  $("createVideoPlanBtn").disabled = !video; $("videoDirectorPanel").hidden = !video;
   $("videoDetailsEmpty").classList.toggle("hidden", Boolean(video));
   form.classList.toggle("hidden", !video);
 
@@ -468,14 +828,18 @@ function renderWorkspaceViews() {
   const video = currentVideo();
   const scene = currentScene();
   const available = {
+    brand: Boolean(currentBrand()),
     project: Boolean(project),
     video: Boolean(video),
     script: Boolean(video),
-    scene: Boolean(scene)
+    scene: Boolean(scene),
+    production: Boolean(scene),
+    images: Boolean(currentBrand()),
+    activity: Boolean(currentBrand())
   };
 
   if (!available[studioState.activeView]) {
-    studioState.activeView = available.video ? "video" : "project";
+    studioState.activeView = available.video ? "video" : available.project ? "project" : "brand";
   }
 
   document.querySelectorAll("[data-workspace-view]").forEach((button) => {
@@ -484,50 +848,41 @@ function renderWorkspaceViews() {
     button.classList.toggle("active", view === studioState.activeView);
     button.setAttribute("aria-selected", String(view === studioState.activeView));
   });
-  $("projectView").classList.toggle("active", studioState.activeView === "project");
-  $("videoView").classList.toggle("active", studioState.activeView === "video");
-  $("scriptView").classList.toggle("active", studioState.activeView === "script");
-  $("sceneView").classList.toggle("active", studioState.activeView === "scene");
+  for (const view of ["brand", "project", "video", "script", "scene", "production", "images", "activity"]) {
+    $(`${view}View`).classList.toggle("active", studioState.activeView === view);
+  }
+  if (studioState.activeView === "production") {
+    renderProductionView();
+  } else if (studioState.activeView === "images") {
+    renderImagesView();
+  } else if (studioState.activeView === "activity") {
+    renderActivityView();
+  }
+  if (typeof schedulePoll === "function") {
+    schedulePoll(true);
+  }
+  renderBrandDetails();
   renderProjectDetails();
   renderVideoDetails();
   renderScriptDetails();
 }
 
 function switchWorkspaceView(view) {
-  if (!currentProject() && view === "project") {
-    return;
-  }
-  if (!currentVideo() && view === "video") {
-    return;
-  }
-  if (!currentVideo() && view === "script") {
-    return;
-  }
-  if (!currentScene() && view === "scene") {
+  const available = {
+    brand: currentBrand(),
+    project: currentProject(),
+    video: currentVideo(),
+    script: currentVideo(),
+    scene: currentScene(),
+    production: currentScene(),
+    images: currentBrand(),
+    activity: currentBrand()
+  };
+  if (!available[view]) {
     return;
   }
   studioState.activeView = view;
   renderWorkspaceViews();
-}
-
-function fillProductionSelect(id, items, selectedId, placeholder, disabled = false) {
-  const select = $(id);
-  select.innerHTML = "";
-  const placeholderOption = document.createElement("option");
-  placeholderOption.value = "";
-  placeholderOption.textContent = placeholder;
-  select.appendChild(placeholderOption);
-
-  items.forEach((item, index) => {
-    const option = document.createElement("option");
-    option.value = item.id;
-    option.textContent =
-      id === "sceneSelect" ? `${String(index + 1).padStart(2, "0")} ${item.name}` : item.name || item.title;
-    select.appendChild(option);
-  });
-
-  select.disabled = disabled;
-  select.value = selectedId || "";
 }
 
 function loadActiveScene() {
@@ -536,22 +891,11 @@ function loadActiveScene() {
     return;
   }
 
-  Object.assign(state, scene.settings || {});
+  const { production, ...formSettings } = scene.settings || {};
+  Object.assign(state, formSettings);
   writeForm();
   $("output").value = scene.prompt || "";
   resetAssistantConversation();
-}
-
-async function activateScene(sceneId) {
-  if (sceneId === studioState.activeSceneId) {
-    return;
-  }
-  await saveActiveScene({ quiet: true });
-  studioState.activeSceneId = sceneId;
-  studioState.activeView = "scene";
-  loadActiveScene();
-  renderProductionContext();
-  setStatus("Escena cargada.");
 }
 
 async function createScene(button) {
@@ -587,6 +931,7 @@ async function createScene(button) {
     video.updatedAt = now();
     studioState.activeSceneId = scene.id;
     studioState.activeView = "scene";
+    revealActive();
     await saveStudio();
     loadActiveScene();
     renderProductionContext();
@@ -601,67 +946,80 @@ async function createScene(button) {
   }
 }
 
-function renderProjects() {
-  const list = $("projectsList");
-  const selectedId = studioState.editingProjectId || studioState.activeProjectId;
-  list.innerHTML = "";
+function openBrandDialog(brand) {
+  studioState.editingBrandId = brand?.id || "";
+  $("brandDialogTitle").textContent = brand ? "Editar marca" : "Nueva marca";
+  $("brandName").value = brand?.name || "";
+  $("brandDescription").value = brand?.description || "";
+  $("brandDialog").showModal();
+  $("brandName").focus();
+}
 
-  if (!studioState.data.projects.length) {
-    const empty = document.createElement("p");
-    empty.className = "project-list-empty";
-    empty.textContent = "Crea tu primer proyecto para conservar su contexto.";
-    list.appendChild(empty);
+async function saveBrand(event) {
+  event.preventDefault();
+  const button = event.submitter;
+  const originalText = button?.textContent || "";
+  const name = clean($("brandName").value);
+  if (!name) {
+    setStatus("Escribe el nombre de la marca.");
     return;
   }
 
-  studioState.data.projects.forEach((project) => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "project-list-item";
-    button.classList.toggle("active", project.id === selectedId);
-    button.dataset.projectId = project.id;
-    button.textContent = project.name;
-    list.appendChild(button);
-  });
+  if (button) {
+    button.disabled = true;
+    button.textContent = "Guardando";
+  }
+
+  let brand = studioState.data.brands.find((item) => item.id === studioState.editingBrandId);
+  const isNew = !brand;
+  try {
+    if (isNew) {
+      brand = { id: createId("brand") };
+      studioState.data.brands.push(brand);
+    }
+    Object.assign(brand, {
+      name,
+      description: cleanMultiline($("brandDescription").value),
+      updatedAt: now()
+    });
+    await saveStudio();
+    $("brandDialog").close();
+    if (isNew) {
+      await goTo({ brandId: brand.id, view: "brand" });
+    } else {
+      renderProductionContext();
+    }
+    setStatus("Marca guardada.");
+  } catch (error) {
+    if (isNew) {
+      studioState.data.brands = studioState.data.brands.filter((item) => item !== brand);
+    }
+    setStatus(error instanceof Error ? error.message : "No se pudo guardar la marca.");
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = originalText;
+    }
+  }
 }
 
-function fillProjectEditor() {
-  const project = studioState.data.projects.find(
-    (item) => item.id === studioState.editingProjectId
-  );
-  const hasProject = Boolean(project);
+function openProjectDialog(project) {
+  const brand = currentBrand();
+  if (!project && !brand) {
+    setStatus("Primero crea o elige una marca.");
+    return;
+  }
 
-  $("projectEditorTitle").textContent = hasProject ? "Editar proyecto" : "Nuevo proyecto";
+  studioState.editingProjectId = project?.id || "";
+  $("projectDialogTitle").textContent = project ? "Editar proyecto" : `Nuevo proyecto · ${brand.name}`;
   $("projectName").value = project?.name || "";
   $("projectDescription").value = project?.description || "";
   $("projectAudience").value = project?.audience || "";
   $("projectOffer").value = project?.offer || "";
   $("projectTone").value = project?.tone || "";
   $("projectRestrictions").value = project?.restrictions || "";
-}
-
-function openProjects() {
-  studioState.editingProjectId = studioState.activeProjectId;
-  renderProjects();
-  fillProjectEditor();
   $("projectsDialog").showModal();
-}
-
-async function selectProject(projectId) {
-  await saveActiveScene({ quiet: true });
-  const project = studioState.data.projects.find((item) => item.id === projectId);
-  if (!project) {
-    return;
-  }
-
-  studioState.activeProjectId = project.id;
-  studioState.editingProjectId = project.id;
-  studioState.activeVideoId = project.videos[0]?.id || "";
-  studioState.activeSceneId = project.videos[0]?.scenes[0]?.id || "";
-  loadActiveScene();
-  renderProjects();
-  fillProjectEditor();
-  renderProductionContext();
+  $("projectName").focus();
 }
 
 async function saveProject(event) {
@@ -679,17 +1037,16 @@ async function saveProject(event) {
     button.textContent = "Guardando";
   }
 
+  let project = studioState.data.projects.find((item) => item.id === studioState.editingProjectId);
+  const isNew = !project;
   try {
-    let project = studioState.data.projects.find(
-      (item) => item.id === studioState.editingProjectId
-    );
-    if (!project) {
-      project = { id: createId("project"), videos: [] };
+    if (isNew) {
+      const brand = currentBrand();
+      if (!brand) {
+        throw new Error("Primero crea o elige una marca.");
+      }
+      project = { id: createId("project"), brandId: brand.id, videos: [] };
       studioState.data.projects.push(project);
-      studioState.activeProjectId = project.id;
-      studioState.editingProjectId = project.id;
-      studioState.activeVideoId = "";
-      studioState.activeSceneId = "";
     }
 
     Object.assign(project, {
@@ -702,11 +1059,17 @@ async function saveProject(event) {
       updatedAt: now()
     });
     await saveStudio();
-    renderProjects();
-    fillProjectEditor();
-    renderProductionContext();
+    $("projectsDialog").close();
+    if (isNew) {
+      await goTo({ projectId: project.id, view: "project" });
+    } else {
+      renderProductionContext();
+    }
     setStatus("Proyecto guardado.");
   } catch (error) {
+    if (isNew) {
+      studioState.data.projects = studioState.data.projects.filter((item) => item !== project);
+    }
     setStatus(error instanceof Error ? error.message : "No se pudo guardar el proyecto.");
   } finally {
     if (button) {
@@ -750,6 +1113,7 @@ async function createVideo(event) {
     studioState.activeVideoId = video.id;
     studioState.activeSceneId = "";
     studioState.activeView = "video";
+    revealActive();
     $("videoForm").reset();
     await saveStudio();
     renderProductionContext();
@@ -894,32 +1258,22 @@ function openVideoDialog() {
   $("videoTitle").focus();
 }
 
-async function activateVideo(videoId) {
-  await saveActiveScene({ quiet: true });
-  const video = currentProject()?.videos.find((item) => item.id === videoId);
-  if (!video) {
-    return;
-  }
-  studioState.activeVideoId = video.id;
-  studioState.activeSceneId = video.scenes[0]?.id || "";
-  studioState.activeView = studioState.activeSceneId ? "scene" : "video";
-  loadActiveScene();
-  renderProductionContext();
-  $("projectsDialog").close();
-  setStatus("Video cargado.");
-}
-
 async function loadStudio() {
   try {
     const response = await fetch("/api/studio");
     if (!response.ok) {
       throw new Error("No se pudo cargar el estudio local.");
     }
-    studioState.data = await response.json();
-    const project = studioState.data.projects[0];
+    const data = await response.json();
+    studioState.data = { ...data, brands: data.brands || [] };
+    markStudioSynced();
+    const { brands, projects } = studioState.data;
+    const project = projects.find((item) => item.brandId === brands[0]?.id) || projects[0];
+    studioState.activeBrandId = project?.brandId || brands[0]?.id || "";
     studioState.activeProjectId = project?.id || "";
     studioState.activeVideoId = project?.videos[0]?.id || "";
     studioState.activeSceneId = project?.videos[0]?.scenes[0]?.id || "";
+    revealActive();
     loadActiveScene();
   } catch (error) {
     setStatus(error instanceof Error ? error.message : "No se pudo cargar el estudio.");
@@ -1295,9 +1649,11 @@ function writeForm() {
 
   document.querySelectorAll("[data-input-kind]").forEach((button) => {
     button.classList.toggle("active", button.dataset.inputKind === state.inputKind);
+    button.setAttribute("aria-pressed", String(button.dataset.inputKind === state.inputKind));
   });
   document.querySelectorAll("[data-detail-level]").forEach((button) => {
     button.classList.toggle("active", button.dataset.detailLevel === state.detailLevel);
+    button.setAttribute("aria-pressed", String(button.dataset.detailLevel === state.detailLevel));
   });
   syncConditionalFields();
 }
@@ -1522,7 +1878,7 @@ async function configureSceneWithAi({ quiet = false } = {}) {
   button.disabled = true;
   button.textContent = "Configurando";
   if (!quiet) {
-    setStatus("ChatGPT esta seleccionando los parámetros...");
+    setStatus("Lía está seleccionando los parámetros...");
   }
 
   try {
@@ -1551,7 +1907,7 @@ async function configureSceneWithAi({ quiet = false } = {}) {
     }
     return true;
   } catch {
-    setStatus("No se pudo conectar con ChatGPT para configurar.");
+    setStatus("No se pudo conectar con Lía para configurar.");
     return false;
   } finally {
     button.disabled = false;
@@ -1672,7 +2028,7 @@ async function generateWithAi() {
   readForm();
   if (!clean(state.idea)) {
     $("output").value = "";
-    setStatus("Escribe la idea o guion antes de usar ChatGPT.");
+    setStatus("Escribe la idea o guion antes de usar Lía.");
     return;
   }
 
@@ -1684,7 +2040,7 @@ async function generateWithAi() {
   const button = $("aiBtn");
   button.disabled = true;
   button.textContent = "Generando";
-  setStatus("ChatGPT esta refinando el prompt...");
+  setStatus("Lía está refinando el prompt...");
 
   try {
     const response = await fetch("/api/generate-prompt", {
@@ -1711,7 +2067,7 @@ async function generateWithAi() {
     setStatus("No se pudo conectar con la IA. El modo local sigue disponible.");
   } finally {
     button.disabled = false;
-    button.textContent = "ChatGPT";
+    button.textContent = "Refinar con Lía";
   }
 }
 
@@ -1719,6 +2075,7 @@ async function init() {
   fillSelect("targetModel", targetModels, state.targetModel);
   fillSelect("format", formats, state.format);
   fillSelect("camera", cameras, state.camera);
+  fillSelect("action", actions, state.action);
   fillSelect("voice", voices, state.voice);
   fillSelect("accent", accents, state.accent);
   fillSelect("backgroundMusic", backgroundMusicOptions, state.backgroundMusic);
@@ -1751,6 +2108,9 @@ async function init() {
       writeForm();
     });
   });
+
+  bindImagesUi();
+  bindProductionUi();
 
   $("localBtn").addEventListener("click", generateLocal);
   $("aiBtn").addEventListener("click", generateWithAi);
@@ -1785,22 +2145,44 @@ async function init() {
   $("resetBtn").addEventListener("click", () => {
     window.location.reload();
   });
-  $("openProjectsBtn").addEventListener("click", openProjects);
-  $("newProjectQuickBtn").addEventListener("click", () => {
-    studioState.editingProjectId = "";
-    renderProjects();
-    fillProjectEditor();
-    $("projectsDialog").showModal();
-    $("projectName").focus();
-  });
   $("closeProjectsBtn").addEventListener("click", () => {
     $("projectsDialog").close();
   });
-  $("newProjectBtn").addEventListener("click", () => {
-    studioState.editingProjectId = "";
-    fillProjectEditor();
-    renderProjects();
-    $("projectName").focus();
+  $("newBrandBtn").addEventListener("click", () => openBrandDialog(null));
+  $("editBrandBtn").addEventListener("click", () => openBrandDialog(currentBrand()));
+  $("closeBrandBtn").addEventListener("click", () => {
+    $("brandDialog").close();
+  });
+  $("brandForm").addEventListener("submit", (event) => {
+    void saveBrand(event);
+  });
+  $("brandNewProjectBtn").addEventListener("click", () => openProjectDialog(null));
+  $("projectNewVideoBtn").addEventListener("click", openVideoDialog);
+  $("crumbs").addEventListener("click", (event) => {
+    const crumb = event.target.closest("[data-crumb]");
+    if (crumb) {
+      switchWorkspaceView(crumb.dataset.crumb);
+    }
+  });
+  $("navTree").addEventListener("click", (event) => {
+    const toggle = event.target.closest("[data-toggle]");
+    if (toggle) {
+      const key = toggle.dataset.toggle;
+      if (!navOpen.delete(key)) {
+        navOpen.add(key);
+      }
+      renderNav();
+      return;
+    }
+    const add = event.target.closest("[data-add]");
+    if (add) {
+      void addFromNav(add.dataset);
+      return;
+    }
+    const link = event.target.closest("[data-nav]");
+    if (link) {
+      void openFromNav(link.dataset);
+    }
   });
   $("projectForm").addEventListener("submit", (event) => {
     void saveProject(event);
@@ -1820,38 +2202,11 @@ async function init() {
   $("videoDetailsScript").addEventListener("input", renderScriptTotals);
   $("videoDetailsScriptCost").addEventListener("input", renderScriptTotals);
   $("createVideoPlanBtn").addEventListener("click", beginVideoPlanWithAssistant);
-  $("editProjectTabBtn").addEventListener("click", openProjects);
+  $("editProjectTabBtn").addEventListener("click", () => openProjectDialog(currentProject()));
   document.querySelectorAll("[data-workspace-view]").forEach((button) => {
     button.addEventListener("click", () => {
       switchWorkspaceView(button.dataset.workspaceView);
     });
-  });
-  $("projectsList").addEventListener("click", (event) => {
-    const button = event.target.closest("[data-project-id]");
-    if (button) {
-      void selectProject(button.dataset.projectId);
-    }
-  });
-  $("projectSelect").addEventListener("change", (event) => {
-    if (event.target.value) {
-      void selectProject(event.target.value);
-    }
-  });
-  $("videoSelect").addEventListener("change", (event) => {
-    if (event.target.value) {
-      void activateVideo(event.target.value);
-    }
-  });
-  $("sceneSelect").addEventListener("change", (event) => {
-    if (event.target.value) {
-      void activateScene(event.target.value);
-    }
-  });
-  $("newSceneBtn").addEventListener("click", (event) => {
-    void createScene(event.currentTarget);
-  });
-  $("newVideoBtn").addEventListener("click", () => {
-    openVideoDialog();
   });
   $("closeVideoBtn").addEventListener("click", () => {
     $("videoDialog").close();
