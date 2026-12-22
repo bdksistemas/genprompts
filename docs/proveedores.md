@@ -92,3 +92,15 @@ La Etapa 2 corre solo con el simulador; ninguno de estos puntos se ha probado co
 - **Muse Video 2.0 Ext:** valores válidos de `role` en `image_with_roles`; combinaciones prohibidas entre `image_urls` y `first_frame_image`; formatos y tamaños de imagen; precios; versión de respuesta 202 (`X-APIMart-Response-Version`).
 - **Kling V4:** respuesta de creación y ruta del video no documentadas (se asume la común); consulta distinta (`GET /v1/videos/generations/{task_id}`); formatos y tamaños de archivo; `keyframe` fuera de esta etapa.
 - **Veo 3.1 (Fast/Quality oficial):** ruta del resultado de video no documentada; `sample_count`; URL pública de `first_frame_image` sin anti-hotlink.
+
+## Validación real de imagen (2026-12-19, Tarea 12)
+
+Modelo `gpt-image-2-official`, 2 tareas reales con clave dedicada (ver PROGRESO.md):
+- `POST /v1/images/generations` aceptado; `GET /v1/tasks/{id}` devuelve `status`, `progress`, `cost`, `credits_cost`, `billing_status` (`settled`), `usage` (tokens) y `result.images[].url[]`.
+- **Host del CDN de resultados: `getapib.org`** (`/image/…png`, sin query). `expires_at` ≈ 3 días; el panel indica 72 h de retención.
+- **Unidad:** `credits_cost` coincide con «Precio (Credits)» del panel; `cost` = `credits_cost` ÷ 10. Facturación: 100 créditos = 10 USD ⇒ 1 crédito = 0.10 USD (lista, sin descuentos) ⇒ `APIMART_COST_UNIT=credits`, `APIMART_CREDIT_USD=0.1`.
+- Costos observados: texto→imagen 0.04776 créditos; con 1 referencia 0.2394 créditos (≈0.024 USD).
+- Subida de referencias (`uploads/images` + `image_urls`) funciona.
+- `remoteIdVerified: true` para `gpt-image-2-official` en `catalog.mjs` desde 2026-12-21 (Paso 5): ya se cotiza en modo real sin `APIMART_UNVERIFIED_OK`.
+- Sin validar: forma de tarea `failed`, reembolso en fallo, respeto de `Idempotency-Key`.
+- El Playground del panel puede usar la misma clave y gastar su cuota.

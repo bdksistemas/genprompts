@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { catalogVersion, getModel, nearestAspect, normalizeParams } from "./catalog.mjs";
 import { latestFx } from "./costs.mjs";
+import { creditsOf, creditsText, lastObservedCost } from "./credits.mjs";
 import { createHttpError } from "./http-error.mjs";
 import { liveConfig } from "./live-guard.mjs";
 import { formatMoney, fromDb, mul, parseMoney, toDb } from "./money.mjs";
@@ -128,25 +129,23 @@ export async function createQuote(pool, input, { mode, now = new Date(), ttlSeco
   const total = unit === null ? null : unit * BigInt(params.n);
   const costStatus = unit === null ? "unknown" : rate.source === "manual" ? "manual" : "known";
 
-  let costCap = null;
-  if (input.costCap !== undefined && input.costCap !== null && input.costCap !== "") {
-    try {
-      costCap = parseMoney(String(input.costCap));
-    } catch {
-      throw createHttpError(422, "La cota de costo no es una cantidad válida.");
-    }
-    if (costCap <= 0n) {
-      throw createHttpError(422, "La cota de costo debe ser mayor que cero.");
-    }
-  }
-  const reserve = total ?? costCap;
+  // Sin tarifa no hay reserva ni tope: APIMart cobra lo que cobre y el cargo real se registra al terminar.
+  const reserve = total;
+  const credits = creditsOf(total);
+  const lastObserved = unit === null
+    ? await lastObservedCost(pool, {
+      mode, modelId: model.id,
+      sameSpecs: (past, pastRefs) => past.resolution === params.resolution && past.quality === params.quality && (pastRefs.length > 0) === (refs.length > 0)
+    })
+    : null;
 
-  const fx = total === null || currency === "MXN" ? null : await latestFx(pool, currency, "MXN");
+  const fx = (total === null && !lastObserved) || currency === "MXN" ? null : await latestFx(pool, currency, "MXN");
   const totalMxn = fx && total !== null ? mul(total, fromDb(String(fx.rate))) : null;
+  if (lastObserved && fx) lastObserved.mxn = formatMoney(mul(parseMoney(lastObserved.usd), fromDb(String(fx.rate))));
 
   const warnings = [];
   if (mode === "sim") warnings.push("Simulación: el costo es ficticio y no se cobra nada.");
-  if (costStatus === "unknown") warnings.push("Costo desconocido: no hay tarifa. Para reservar hace falta una cota de costo y confirmarlo.");
+  if (costStatus === "unknown") warnings.push("Costo desconocido: no hay tarifa. APIMart lo cobra al generar y el cargo real se registra al terminar.");
   if (costStatus === "manual") warnings.push(`Tarifa manual (evidencia: ${rate.evidence_note ?? "sin nota"}).`);
   if (!model.remoteIdVerified) warnings.push(`El ID remoto "${model.remoteId}" no está verificado con la cuenta.`);
   if (preset && Math.max(preset.width, preset.height) > nativeLongSide[params.resolution]) {
@@ -181,7 +180,7 @@ export async function createQuote(pool, input, { mode, now = new Date(), ttlSeco
       JSON.stringify({ ...params, preset }), prompt, promptSha, JSON.stringify(refs), inputHash,
       rate?.id ?? null, rate ? JSON.stringify({ id: rate.id, source: rate.source, rule: rate.rule }) : null,
       JSON.stringify(lines), costStatus, total === null ? null : toDb(total), reserve === null ? null : toDb(reserve),
-      currency, costCap === null ? null : toDb(costCap), fx ? String(fx.rate) : null, fx?.source ?? null,
+      currency, null, fx ? String(fx.rate) : null, fx?.source ?? null,
       fx?.as_of ?? null, totalMxn === null ? null : toDb(totalMxn), JSON.stringify(warnings), expiresAt, now
     ]
   );
@@ -200,6 +199,8 @@ export async function createQuote(pool, input, { mode, now = new Date(), ttlSeco
     currency,
     total: total === null ? null : formatMoney(total),
     totalMxn: totalMxn === null ? null : formatMoney(totalMxn),
+    credits: creditsText(credits),
+    lastObserved,
     reserveAmount: reserve === null ? null : formatMoney(reserve),
     lines,
     warnings,

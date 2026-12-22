@@ -47,4 +47,9 @@ export function mul(a, b) {
   return divRound(a * b, ONE);
 }
 
-export const sum = (items) => items.reduce((total, item) => total + item, 0n);
+// a (micro-unidades) ÷ b (micro-unidades, > 0) -> micro-unidades.
+export function div(a, b) {
+  return divRound(a * ONE, b);
+}
+
+export const sum =(items) => items.reduce((total, item) => total + item, 0n);

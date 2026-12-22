@@ -106,7 +106,7 @@ describe("Lía director", () => {
     const ask = counting({ summary: "", scenes: [] });
     const out = await recommendModels({ scenes: [scene("a", { aspectRatio: "4:5 social" })], askClaude: ask, model: "m" });
     assert.equal(out.scenes[0].picks.length, 0);
-    assert.equal(out.scenes[0].excluded.length, 6);
+    assert.equal(out.scenes[0].excluded.length, 7);
     assert.equal(ask.calls.length, 0);
   });
 });

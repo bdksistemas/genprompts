@@ -108,6 +108,40 @@ export const videoModels = [
     }
   },
   {
+    ...base,
+    id: "seedance-2.6",
+    label: "Seedance 2.6",
+    remoteId: "seedance-2-6", // la ficha: el nombre con punto "seedance-2.6" no es compatible
+    verifiedAt: "2026-12-21",
+    promptStyle: "seedance",
+    payload: "seedance",
+    docUrl: `${docs}/seedance-2-6/generation.md`,
+    video: {
+      durations: { min: 4, max: 30, auto: -1 },
+      resolutions: ["720p", "1080p", "4k"],
+      aspects: seedanceAspects,
+      aspectWithFrames: "adaptive",
+      audio: "optional",
+      defaults: { aspect: "adaptive", resolution: "720p", duration: 5, audio: true },
+      slots: { first_frame: 1, last_frame: 1, reference_image: 30, reference_video: 10, reference_audio: 10 },
+      caps: { imagesTotal: 30 },
+      media: seedanceMedia,
+      exclusive: [["frames", "media"]],
+      exclusiveSource: "la ficha lo prohíbe",
+      pollPath: "/v1/tasks/{id}",
+      billing: { inputVideoSeconds: "add" },
+      formatsDocumented: true,
+      notes: [
+        "Sucesor de 2.5: 720p, 1080p y 4k (sin 480p); sin modo borrador (para borradores usa 2.5).",
+        "Hasta 30 imágenes, 10 videos (2–30 s, 30 s en total) y 10 audios (2–30 s) de referencia.",
+        "Los fotogramas (primero/último) no se combinan con videos ni audios de referencia; con fotogramas la proporción debe ser «adaptive».",
+        "Duración 4–30 s, o -1 (automática, se reservan 30 s). Audio de salida opcional (activo por omisión).",
+        "1080p y 4k salen en H.265 de 10 bits: la vista previa de algunos navegadores puede verse negra; conviene descargar el video.",
+        "Se precobra por segundo y se liquida por tokens reales (el costo final puede diferir)."
+      ]
+    }
+  },
+  {
     ...veo,
     id: "veo3.1-fast",
     label: "Veo 3.1 Fast",

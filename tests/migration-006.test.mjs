@@ -29,8 +29,8 @@ describe("migración 006 (esquema de video)", { skip }, () => {
     }
   });
 
-  test("tarifas simuladas: 1 de imagen + 6 de video", async () => {
+  test("tarifas simuladas: 1 de imagen + 7 de video (6 de la 006 + Seedance 2.6 de la 009)", async () => {
     const [[row]] = await pool.query("SELECT COUNT(*) AS n FROM rates WHERE active_key LIKE 'sim:%'");
-    assert.equal(Number(row.n), 7);
+    assert.equal(Number(row.n), 8);
   });
 });

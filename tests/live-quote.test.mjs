@@ -1,7 +1,7 @@
 import "./helpers/no-network.mjs";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { publicModels } from "../server/catalog.mjs";
+import { models, publicModels } from "../server/catalog.mjs";
 import { skip } from "./helpers/db.mjs";
 import { harness } from "./helpers/harness.mjs";
 
@@ -15,19 +15,32 @@ describe("cotización en modo live", { skip }, () => {
   const live = (extra = {}) => ({ mode: "live", ...extra });
   const quoteCount = async () => Number((await h.pool.query("SELECT COUNT(*) AS n FROM quotes"))[0][0].n);
 
-  test("ID remoto sin verificar: 422 y no queda cotización", async () => {
+  test("gpt-image-2-official está verificado (Tarea 12): cotiza en live sin lista de excepciones", async () => {
     const image = await h.image("café");
-    await assert.rejects(h.quote(image, {}, live({ unverifiedOk: [] })), { statusCode: 422, message: /verificad/i });
-    assert.equal(await quoteCount(), 0);
+    const quote = await h.quote(image, {}, live({ unverifiedOk: [] }));
+    assert.equal(quote.mode, "live");
   });
 
-  test("con el ID en la lista de excepciones: cotiza, modo live, costo desconocido que exige cota", async () => {
+  test("ID remoto sin verificar: 422 y no queda cotización", async () => {
+    const model = models.find((item) => item.id === "gpt-image-2");
+    model.remoteIdVerified = false; // la compuerta sigue vigente para cualquier modelo futuro sin verificar
+    try {
+      const image = await h.image("café");
+      await assert.rejects(h.quote(image, {}, live({ unverifiedOk: [] })), { statusCode: 422, message: /verificad/i });
+      assert.equal(await quoteCount(), 0);
+    } finally {
+      model.remoteIdVerified = true;
+    }
+  });
+
+  test("cotiza en modo live: costo desconocido sin tarifa, sin reserva ni cota", async () => {
     const image = await h.image("café");
-    const quote = await h.quote(image, { costCap: "0.10" }, live({ unverifiedOk: ["gpt-image-2-official"] }));
+    const quote = await h.quote(image, {}, live({ unverifiedOk: ["gpt-image-2-official"] }));
     assert.equal(quote.mode, "live");
     assert.equal(quote.simulated, false);
     assert.equal(quote.costStatus, "unknown");
-    assert.equal(quote.reserveAmount, "0.10");
+    assert.equal(quote.reserveAmount, null);
+    assert.equal(quote.credits, null);
   });
 
   test("referencia simulada en modo live: 422", async () => {
@@ -35,12 +48,12 @@ describe("cotización en modo live", { skip }, () => {
     await h.pool.query("UPDATE assets SET is_simulated = 1 WHERE id = ?", [asset.id]);
     const image = await h.image("café");
     await assert.rejects(
-      h.quote(image, { referenceAssetIds: [asset.id], costCap: "0.10" }, live({ unverifiedOk: ["gpt-image-2-official"] })),
+      h.quote(image, { referenceAssetIds: [asset.id] }, live({ unverifiedOk: ["gpt-image-2-official"] })),
       { statusCode: 422, message: /simulad/i }
     );
     // La misma referencia real sí pasa.
     await h.pool.query("UPDATE assets SET is_simulated = 0 WHERE id = ?", [asset.id]);
-    const ok = await h.quote(image, { referenceAssetIds: [asset.id], costCap: "0.10" }, live({ unverifiedOk: ["gpt-image-2-official"] }));
+    const ok = await h.quote(image, { referenceAssetIds: [asset.id] }, live({ unverifiedOk: ["gpt-image-2-official"] }));
     assert.equal(ok.mode, "live");
   });
 

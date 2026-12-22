@@ -1291,6 +1291,7 @@ textarea:focus {
 .variant-thumb img {
   aspect-ratio: 1;
   display: block;
+  height: auto;
   object-fit: cover;
   width: 100%;
 }

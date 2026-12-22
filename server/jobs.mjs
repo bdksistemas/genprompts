@@ -99,7 +99,7 @@ function checkKey(key) {
 }
 
 // Alta de un trabajo: idempotente, con reserva de presupuesto, en una sola transacción serializada por el tope global.
-export async function createJob(pool, { quoteId, idempotencyKey, imageRevision, acknowledgeUnknownCost, confirmDuplicate }, { mode, now = new Date(), actor = "api" }) {
+export async function createJob(pool, { quoteId, idempotencyKey, imageRevision, confirmDuplicate }, { mode, now = new Date(), actor = "api" }) {
   checkKey(idempotencyKey);
   if (typeof quoteId !== "string" || !/^[A-Za-z0-9_-]{1,100}$/.test(quoteId)) {
     throw createHttpError(400, 'Valor "quoteId" invalido.');
@@ -175,16 +175,8 @@ export async function createJob(pool, { quoteId, idempotencyKey, imageRevision, 
       throw invalid("cambió una referencia.");
     }
 
-    // Costo desconocido: solo con confirmación explícita y una cota que se reserva.
-    if (quote.cost_status === "unknown") {
-      if (acknowledgeUnknownCost !== true) {
-        throw createHttpError(422, "El costo es desconocido. Confirma que aceptas generar con una cota de costo.", "unknown_cost_unacknowledged");
-      }
-      if (quote.reserve_amount === null) {
-        throw createHttpError(422, "Sin tarifa no hay cota verificable: indica una cota de costo al cotizar.", "cost_unbounded");
-      }
-    }
-    const reserve = fromDb(quote.reserve_amount);
+    // Costo desconocido (sin tarifa): se genera igual, sin reserva; el cargo real de APIMart se registra al terminar.
+    const reserve = quote.reserve_amount === null ? null : fromDb(quote.reserve_amount);
 
     // Doble cotización de lo mismo desde otra pestaña: la unicidad por quote_id no la cubre.
     const [duplicates] = await c.query(
@@ -210,7 +202,7 @@ export async function createJob(pool, { quoteId, idempotencyKey, imageRevision, 
       if (limit.currency !== quote.currency) {
         throw createHttpError(422, `El tope ${check.scope} está en ${limit.currency} y la cotización en ${quote.currency}.`, "budget_currency");
       }
-      if ((await check.spent(limit.currency)) + reserve > fromDb(limit.limit_amount)) {
+      if ((await check.spent(limit.currency)) + (reserve ?? 0n) > fromDb(limit.limit_amount)) {
         throw over(check.scope, limit);
       }
     }
@@ -221,7 +213,7 @@ export async function createJob(pool, { quoteId, idempotencyKey, imageRevision, 
     const snapshot = {
       quoteId, mode, model: { id: quote.model_id, remoteId: quote.remote_model_id, catalogVersion: quote.catalog_version },
       params: nativeParams, preset, prompt: quote.prompt_text, promptSha256: quote.prompt_sha256, refs,
-      currency: quote.currency, reserve: formatMoney(reserve, 6), costStatus: quote.cost_status
+      currency: quote.currency, reserve: reserve === null ? null : formatMoney(reserve, 6), costStatus: quote.cost_status
     };
     if (isVideo) {
       Object.assign(snapshot, { kind: "video", sceneId: quote.scene_id, sceneRevision: quote.scene_revision, contentHash: quote.content_hash, billable });
@@ -236,11 +228,12 @@ export async function createJob(pool, { quoteId, idempotencyKey, imageRevision, 
         JSON.stringify(snapshot), quote.input_hash, isVideo ? 1 : nativeParams.n, sendDeadline, now, now, now]
     );
     const jobRow = { id, brand_id: quote.brand_id, project_id: quote.project_id, image_id: quote.image_id ?? null, scene_id: quote.scene_id ?? null, mode };
-    await addCost(c, jobRow, {
-      kind: "reserve", amountMicros: reserve, currency: quote.currency, source: "quote",
-      evidence: quote.cost_status === "unknown" ? "Cota de costo (tarifa desconocida)." : "Total de la cotización.",
-      dedupeKey: `reserve:${id}`, now
-    });
+    if (reserve !== null) {
+      await addCost(c, jobRow, {
+        kind: "reserve", amountMicros: reserve, currency: quote.currency, source: "quote",
+        evidence: "Total de la cotización.", dedupeKey: `reserve:${id}`, now
+      });
+    }
     await c.query("UPDATE quotes SET status = 'consumed' WHERE id = ?", [quoteId]);
     await addEvent(c, id, { type: "created", to: "queued", actor, detail: { quoteId, reserve: snapshot.reserve, currency: quote.currency }, now });
 

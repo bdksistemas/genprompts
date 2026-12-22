@@ -34,6 +34,14 @@ describe("buildRequest de video", () => {
     assert.equal(refsOnly.model, "seedance-2-5-flash");
   });
 
+  test("Seedance 2.6: remoteId seedance-2-6, mismo cuerpo que 2.5; fotogramas con imágenes de referencia por image_with_roles", () => {
+    const body = build("seedance-2.6", { duration: 6, resolution: "1080p", aspect: "adaptive" }, [ref("first_frame", "a"), ref("reference_image", "b")]);
+    assert.equal(body.model, "seedance-2-6");
+    assert.equal(body.resolution, "1080p");
+    assert.deepEqual(body.image_with_roles, [{ url: url("a"), role: "first_frame" }, { url: url("b"), role: "reference_image" }]);
+    assert.equal("draft" in body, false);
+  });
+
   test("Veo: 4k se envía como 4K; fotogramas por campo propio; sin campos de referencia", () => {
     assert.deepEqual(build("veo3.1-quality", { duration: 6, resolution: "4k", aspect: "9:16" }), {
       model: "veo3.1-quality-official", prompt: "Un café humeante", duration: 6, aspect_ratio: "9:16", resolution: "4K", generate_audio: false

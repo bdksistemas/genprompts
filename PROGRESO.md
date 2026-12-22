@@ -4,6 +4,68 @@ Fecha: 2026-08-08
 
 > Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
 
+## 2026-12-21 (tarde) · Seedance 2.6 agregado (sin commit)
+
+- Perfil `seedance-2.6` (remoto `seedance-2-6`; el nombre con punto no lo acepta la API) en `server/video-profiles.mjs`, leído de `docs.apimart.ai/es/api-reference/videos/seedance-2-6/generation.md` el 2026-12-21: 720p/1080p/4k (sin 480p), 4–30 s o -1, 30 imágenes / 10 videos / 10 audios, sin borrador. Diferencia con 2.5: **fotogramas no se combinan con videos ni audios de referencia** (sí con imágenes) → grupo `media` en `video-rules.mjs` y `exclusiveSource` en el perfil.
+- Tarifas Oro en `server/video-rates.mjs` (720p 2.5272, 1080p 6.2208, 4k 10.1088 créditos/s; `-input` 1.512 / 3.7424 / 6.2208). Migración **009** = tarifa simulada. Se liquida por tokens reales como 2.5.
+- No modelado (igual que 2.5): `omni_reference_task_type` edit/extend (el adaptador deja `auto`; edit/extend exigen `size: adaptive`), `return_last_frame`, `output_format`, `web_search`. `remoteIdVerified` sigue en false. 264/264.
+- Pendiente: migración 009 + `npm run load-rates` al servidor; probar con saldo real una toma corta (480p no existe: el mínimo es 720p).
+
+## 2026-12-21 (tarde) · Tarifas de video por segundo HECHAS (sin commit)
+
+- APIMart NO tiene API de precios: solo `GET /v1/tasks/{id}` (`cost`, `credits_cost`, tras generar) y `GET /v1/usage` (gasto agregado). Los precios salen de `apimart.ai/es/model/<slug>` (HTML, columna **Oro**, créditos/s; Seedance se precobra por segundo y se liquida por tokens reales).
+- `server/video-rates.mjs`: tabla de los 6 modelos (Veo = `-official`, con tarifa `+audio`; Seedance y Kling con `-input` = con video de referencia). `server/load-video-rates.mjs` (`npm run load-rates`) las carga en modo `live` vía `setManualRate` (USD = créditos × 0.1, nota de evidencia). **No se ha ejecutado contra ninguna base** (hay que apuntarlo a la del servidor con permiso).
+- `setManualRate` acepta `perSecond` (claves `720p`, `720p+audio`, `720p-input`); `createVideoQuote` elige `-input` si hay video de referencia y `+audio` si el audio va activo. Pruebas: `tests/video-rates.test.mjs`; 261/261, check 78 archivos.
+- Pendiente: Seedance 2.6 (aparece en la página, sin perfil; leer su ficha antes), fijar `USD_MXN`, migraciones 007/008 + `npm run load-rates` al servidor, commit. Las tarifas cambian sin aviso: re-capturar y volver a cargar.
+
+## 2026-12-21 (tarde) · Costos sin topes: créditos como dato principal (sin commit)
+
+Decisión del usuario: el sistema no debe bloquear por costo; APIMart cobra lo que cobre. Quiere ver, como en el panel de APIMart, cuántos créditos cuesta y su equivalente en USD y MXN.
+- **Sin cotas ni confirmación de costo desconocido:** se quitaron los campos «Cota de costo» (Imágenes y Producción), `costCap` se ignora, y `createJob` ya no exige `acknowledgeUnknownCost`. Sin tarifa → `reserveAmount: null`, sin asiento `reserve` en el libro; el cargo real de APIMart se registra al terminar (`settleCharge` ya admitía no tener reserva). Código viejo de la UI que mande `costCap` no rompe.
+- **Migración 008** (`008_live_sin_topes.sql`): `strict = 0` en los topes `live` (las filas quedan; el modo simulado conserva los suyos). Aplicada solo a la base LOCAL; **falta aplicarla al servidor junto con la 007** (respaldo previo y permiso).
+- **Créditos:** `server/credits.mjs`. La cotización devuelve `credits` (= USD ÷ `APIMART_CREDIT_USD`, 0.1 por omisión). Las tarifas siguen guardadas en USD. La UI muestra «Créditos», «Total en USD», «Total en MXN» (`costRows` en `public/images.js`, usada también por `video.js`) y el botón dice «Generar · N créditos».
+- **Sin tarifa:** el panel dice «APIMart lo confirma al generar» y, si hay historial, `lastObserved`: último costo real (créditos/USD/MXN) de un trabajo con las mismas especificaciones (imagen: resolución, calidad, con/sin referencias; video: resolución y segundos).
+- **MXN:** nada llenaba `fx_rates`; ahora `USD_MXN` (pesos por dólar, manual) en `.env` hace de respaldo (`latestFx`). **Falta fijar `USD_MXN` en `.env` y en el despliegue.**
+- Pruebas: 256 (nuevas: créditos, último costo observado, MXN por `USD_MXN`, migración 008, trabajos sin reserva).
+- **Pendiente:** tarifas live de video por segundo y resolución (`rule.perSecond`, en USD = créditos × 0.1). Sin esa tabla el video muestra «APIMart lo confirma». No hay pantalla para capturarlas (solo `PUT /api/rates/:id`, que hoy solo admite `perImage`). Los precios de `apimart.ai/pricing` hay que verificarlos contra el panel.
+- La tarifa live de imagen **no se crea**: APIMart cobra por tokens y no hay precio fijo por resolución/calidad.
+
+**Siguiente sesión (precios):**
+3. Imagen por tokens (lista, sin verificar): texto de entrada 50, imagen de entrada 80, imagen de salida 300 Cr/M. Solo si el usuario quiere un estimador por tokens; hoy basta `lastObserved`.
+4. Fijar `USD_MXN`; migraciones 007 y 008 al servidor (respaldo + permiso); revisar en navegador la cotización sin tarifa y de video; commit cuando lo pida.
+
+## 2026-12-21 · Tarea 12, Paso 5 HECHO (sin commit)
+
+- `server/catalog.mjs`: `remoteIdVerified: true` para `gpt-image-2` (remoto `gpt-image-2-official`). `catalogVersion` NO se subió (las tarifas `sim` de la migración 006 dependen de ella). Prueba en `tests/live-quote.test.mjs` (RED→GREEN): cotiza en live sin `APIMART_UNVERIFIED_OK`; la compuerta de ID sin verificar sigue probada marcando el modelo como no verificado dentro de la prueba.
+- `.env` local: `ENABLE_LIVE_GENERATION=false`, `APIMART_COST_UNIT=credits`, `APIMART_CREDIT_USD=0.1`, `APIMART_RESULT_HOSTS=getapib.org`, `APIMART_UNVERIFIED_OK` vacío. `.env.example` y `docs/proveedores.md` anotados. **Falta fijar las mismas variables en Dokploy** (con `TRUSTED_PROXY=1`).
+- Cerrados **#4** (`TRUSTED_PROXY` + `client-ip.mjs`, ya implementado) y **#5** (unidad de costo validada: `credits` × 0.1).
+- Siguen pendientes: tarifa `live`, trabajo `37a95407…`, migración 007 al servidor, revisar galería en navegador, commit.
+
+## 2026-12-19 (noche) · Tarea 12: validación real con saldo, pasos 1-4 HECHOS (Paso 5 pendiente, sin commit)
+
+Hecha con el usuario presente, en local (`localhost:3105`, base local `bdk_creative_studio`, MySQL Laragon; la 007 se aplicó solo a la local). Clave APIMart dedicada `creative-studio-validacion` con cuota 50 créditos, sin reinicio. Decisión del usuario/Claude: tarifa `live` tras la validación (no cota mínima en código); durante la validación el tope duro es el saldo de la clave y la cota manual ≈2× el precio.
+
+Resultados:
+- **Imagen 1 (texto→imagen, `gpt-image-2-official`, 1k, calidad auto):** POST aceptado, tarea completa en 14 s, descarga bloqueada a propósito (`host no permitido`) → trabajo `partial`, `cost_state = unconfirmed`, reserva 0.50 USD retenida. Con `APIMART_RESULT_HOSTS=getapib.org` y «Recuperar» se descargó (`available`).
+- **Imagen 2 (con una referencia real):** `uploads/images` + `image_urls` funcionan (1 fila en `provider_uploads`). Con `APIMART_COST_UNIT=credits` y `APIMART_CREDIT_USD=0.1` el trabajo se liquidó solo: reserva 0.20, liberación 0.20, cargo **0.02394 USD** (0.2394 créditos), `charged`, sin atención.
+- **Datos confirmados:** host del CDN de resultados **`getapib.org`** (URL sin query, ruta `/image/…png`, `expires_at` ≈ 3 días; el panel dice que los archivos viven 72 h). `GET /v1/tasks/{id}` devuelve `cost` (= `credits_cost` ÷ 10), `credits_cost` (**coincide con «Precio (Credits)» del panel**), `billing_status: "settled"`, `usage` por tokens y `result.images[].url[]`. Facturación: 100 créditos = 10 USD ⇒ **1 crédito = 0.10 USD** (precio de lista). Imagen 1 = 0.04776 créditos; imagen 2 (con referencia) = 0.2394.
+- Falso hallazgo descartado: el panel marcó 1.72776 créditos en la clave porque el usuario hizo 2 videos `muse-video-2-ext` (0.96 + 0.72) desde el Playground con esa clave; 1.68 + 0.04776 = 1.72776. No usar el Playground con esa clave.
+- No se vio forma de tarea `failed`, ni si APIMart respeta `Idempotency-Key`.
+
+Arreglo de UI: miniaturas de la galería estiradas (atributos `height="1024"` de HTML ganaban a `aspect-ratio`); `public/styles.css` `.variant-thumb img` lleva ahora `height: auto`. **No verificado en navegador.**
+
+**Pendiente (mañana):**
+1. **Paso 5 (necesita OK del usuario):** `remoteIdVerified: true` para `gpt-image-2-official` en `server/catalog.mjs` (con prueba, TDD); vaciar `APIMART_UNVERIFIED_OK`; fijar en `.env`/despliegue `APIMART_COST_UNIT=credits`, `APIMART_CREDIT_USD=0.1`, `APIMART_RESULT_HOSTS=getapib.org`; anotar en `docs/proveedores.md`; cerrar #4 y #5 en este archivo; `npm run check` y `npm test --test-concurrency=1` (arrancar/detener MySQL local).
+2. Crear la **tarifa `live`** de `gpt-image-2-official` (por imagen, según resolución/calidad; observado 0.0048–0.024 USD) para que la reserva ya no dependa de la cota manual.
+3. Trabajo `37a95407-15a8-4e3d-a31d-98c6a5638de2` (imagen 1) sigue `unconfirmed` con 0.50 USD retenidos en la base local; cerrarlo con «resolver» o por SQL.
+4. Migración 007 al servidor: solo con permiso y respaldo previo.
+5. Revisar en navegador el arreglo de la galería.
+6. **`.env` quedó con `ENABLE_LIVE_GENERATION=true`, `APIMART_API_KEY` y `APP_PASSWORD`; sus `DB_*` apuntan al servidor.** No arrancar con `npm start` así: para live local pasar `DB_*` locales por línea de comandos; antes de otra cosa, volver `ENABLE_LIVE_GENERATION=false` si no se va a validar. Eliminado por el usuario un `DB_HOST` basura.
+7. Menores diferidos #6, #8-#13 en el ledger. Tarifas por segundo de video, subida de referencias de video, y probar Lía con `ANTHROPIC_API_KEY` real (no hay clave) siguen pendientes. Lía no funciona hoy sin esa clave.
+8. Commit de esta sesión (CSS y documentación) solo si el usuario lo pide; `9a86234` sigue sin push.
+
+Estado al cerrar: servidor 3105 y MySQL local detenidos; árbol con `public/styles.css` y esta documentación modificados.
+
 ## 2026-12-19 · Transporte real a APIMart (solo imagen): IMPLEMENTADO, sin validar con saldo real (sin commit)
 
 Plan `docs/superpowers/plans/2026-12-19-transporte-real-imagen.md` (Tareas 0-11 hechas; **Tarea 12, validación real con saldo, pendiente y es del usuario**). Ledger con rulings y menores diferidos: `docs/superpowers/plans/2026-12-19-transporte-real-imagen.ledger.md`. `npm run check` 73 archivos, `npm test` 250/250 (antes 154).

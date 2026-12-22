@@ -15,7 +15,12 @@ export async function latestFx(db, from, to) {
     "SELECT rate, source, as_of FROM fx_rates WHERE from_currency = ? AND to_currency = ? ORDER BY as_of DESC, id DESC LIMIT 1",
     [from, to]
   );
-  return rows[0] ?? null;
+  if (rows[0] || from !== "USD" || to !== "MXN") {
+    return rows[0] ?? null;
+  }
+  // Sin tipo de cambio guardado: el operador lo fija con USD_MXN (pesos por dólar). ponytail: manual, sin consulta a un servicio de cambio.
+  const manual = Number(process.env.USD_MXN);
+  return manual > 0 ? { rate: String(manual), source: "env USD_MXN", as_of: new Date() } : null;
 }
 
 // INSERT idempotente por dedupe_key. Devuelve false si ya existía.
@@ -183,11 +188,18 @@ export async function setManualRate(pool, modelId, body, now = new Date()) {
   if (note.length < 5) {
     throw Object.assign(new Error("La nota de evidencia es obligatoria (mínimo 5 caracteres)."), { statusCode: 422 });
   }
-  let perImage;
+  // Imagen: perImage. Video: perSecond { "720p": usd, "720p+audio": usd, "720p-input": usd } (USD por segundo; "-input" = con video de referencia).
+  let rule;
   try {
-    perImage = formatMoney(parseMoney(String(body?.perImage)), 6);
+    if (body?.perSecond) {
+      const entries = Object.entries(body.perSecond);
+      if (!entries.length || entries.some(([key]) => !/^(480p|720p|1080p|4k)(\+audio|-input)?$/.test(key))) throw new Error("clave");
+      rule = { perSecond: Object.fromEntries(entries.map(([key, value]) => [key, formatMoney(parseMoney(String(value)), 6)])) };
+    } else {
+      rule = { perImage: formatMoney(parseMoney(String(body?.perImage)), 6) };
+    }
   } catch {
-    throw Object.assign(new Error('El campo "perImage" debe ser una cantidad (por imagen).'), { statusCode: 422 });
+    throw Object.assign(new Error('Debes enviar "perImage" (por imagen) o "perSecond" (por segundo, claves como 720p, 720p+audio, 720p-input) con cantidades válidas.'), { statusCode: 422 });
   }
   const currency = String(body?.currency || "USD").toUpperCase();
   if (!/^[A-Z]{3}$/.test(currency)) {
@@ -201,7 +213,7 @@ export async function setManualRate(pool, modelId, body, now = new Date()) {
     await connection.query(
       `INSERT INTO rates (id, mode, model_id, catalog_version, rule, currency, source, source_url, evidence_note, valid_from, active_key)
        VALUES (?, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?)`,
-      [id, mode, modelId, catalogVersionOf, JSON.stringify({ perImage }), currency, body?.sourceUrl ? String(body.sourceUrl).slice(0, 300) : null, note.slice(0, 1000), now, `${mode}:${modelId}`]
+      [id, mode, modelId, catalogVersionOf, JSON.stringify(rule), currency, body?.sourceUrl ? String(body.sourceUrl).slice(0, 300) : null, note.slice(0, 1000), now, `${mode}:${modelId}`]
     );
     await connection.commit();
   } catch (error) {
@@ -210,7 +222,7 @@ export async function setManualRate(pool, modelId, body, now = new Date()) {
   } finally {
     connection.release();
   }
-  return { id, mode, modelId, perImage, currency };
+  return { id, mode, modelId, ...rule, currency };
 }
 
 export async function listBudgets(pool) {

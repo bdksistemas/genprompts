@@ -66,6 +66,20 @@ function putChildren(node, ...items) {
 }
 
 const money = (value, currency) => (value == null ? "Costo desconocido" : `${value} ${currency}`);
+// Filas de costo de una cotización (compartidas con video.js): créditos como el panel de APIMart, y su conversión a USD y MXN.
+// Sin tarifa no se inventa un precio: se dice que APIMart lo confirma y se muestra el último costo real parecido, si lo hay.
+function costRows(row, quote) {
+  const rows = [];
+  if (quote.total != null) {
+    rows.push(row("Créditos", `${quote.credits} créditos`), row("Total en USD", `${quote.total} ${quote.currency}`));
+    if (quote.totalMxn) rows.push(row("Total en MXN", `$${quote.totalMxn}`));
+  } else {
+    rows.push(row("Costo", "APIMart lo confirma al generar; el cargo real se registra al terminar."));
+    const last = quote.lastObserved;
+    if (last) rows.push(row("Último costo parecido", `${last.credits} créditos ≈ ${last.usd} USD${last.mxn ? ` ≈ $${last.mxn} MXN` : ""}`));
+  }
+  return rows;
+}
 const shortDate = (iso) => (iso ? new Date(iso).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "");
 
 // ---------- carga ----------
@@ -260,10 +274,8 @@ async function requestQuote(event) {
       modelId: $("imgModel").value,
       presetId: $("imgPreset").value || undefined,
       referenceAssetIds: imagesState.refs.map((ref) => ref.assetId),
-      costCap: $("imgCostCap").value.trim() || undefined,
       params: { quality: $("imgQuality").value, resolution: $("imgResolution").value, n: Number($("imgCount").value) }
     });
-    imagesState.quote.acknowledged = false;
     renderQuotePanel();
   } catch (error) {
     renderQuotePanel(error.message, true);
@@ -301,20 +313,15 @@ function renderQuotePanel(message, isError = false) {
     return;
   }
 
-  const unknown = quote.costStatus === "unknown";
   $("imgQuoteBtn").classList.remove("primary"); // con cotización vigente, la única primaria es Generar
   const row = (label, value) => imgEl("div", { class: "quote-row" }, imgEl("dt", { text: label }), imgEl("dd", { text: value }));
   const left = imgEl("p", { class: "quote-expiry", "aria-live": "off" });
-  const generate = imgEl("button", { class: "primary", type: "button", id: "imgGenerateBtn", text: quote.total == null ? "Generar" : `Generar · ${money(quote.total, quote.currency)}`, onclick: () => void generateImage() });
-  const ack = imgEl("input", { type: "checkbox", id: "imgAck" });
-  ack.addEventListener("change", () => { imagesState.quote.acknowledged = ack.checked; refreshGenerate(); });
+  const generate = imgEl("button", { class: "primary", type: "button", id: "imgGenerateBtn", text: quote.credits == null ? "Generar" : `Generar · ${quote.credits} créditos`, onclick: () => void generateImage() });
 
   function refreshGenerate() {
     const seconds = quoteSecondsLeft(quote);
     left.textContent = seconds ? `Vigente ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "La cotización venció. Cotiza de nuevo.";
-    const needsAck = unknown && !ack.checked;
-    const unbounded = unknown && quote.reserveAmount == null;
-    generate.disabled = imagesState.generating || !seconds || needsAck || unbounded;
+    generate.disabled = imagesState.generating || !seconds;
   }
 
   putChildren(panel, 
@@ -328,14 +335,10 @@ function renderQuotePanel(message, isError = false) {
       row("Proporción · resolución · calidad", `${quote.params.size} · ${quote.params.resolution} · ${quote.params.quality}`),
       row("Tamaño de entrega", quote.preset ? `${quote.preset.name} ${quote.preset.width}×${quote.preset.height}` : "Sin recorte"),
       row("Precio por imagen", quote.lines[0].unit == null ? "Desconocido" : `${quote.lines[0].unit} ${quote.currency}`),
-      row("Total", money(quote.total, quote.currency)),
-      quote.totalMxn ? row("Total en MXN", `$${quote.totalMxn}`) : null,
-      row("Se reservará", quote.reserveAmount == null ? "Nada (falta una cota de costo)" : `${quote.reserveAmount} ${quote.currency}`)
+      costRows(row, quote)
     ),
     left,
     quote.warnings.length ? imgEl("ul", { class: "warn-list" }, quote.warnings.map((text) => imgEl("li", { text }))) : null,
-    unknown && quote.reserveAmount == null ? imgEl("p", { class: "form-error", role: "alert", text: "Sin tarifa conocida: indica una cota de costo arriba y vuelve a cotizar." }) : null,
-    unknown && quote.reserveAmount != null ? imgEl("label", { class: "check-line" }, ack, imgEl("span", { text: `Acepto generar sin conocer el costo exacto; se reservan ${quote.reserveAmount} ${quote.currency}.` })) : null,
     imgEl("details", { class: "will-send" },
       imgEl("summary", { text: "Qué se enviará exactamente" }),
       imgEl("pre", { text: quote.willSend.prompt }),
@@ -352,8 +355,8 @@ function renderQuotePanel(message, isError = false) {
 function confirmDuplicate(message, quote) {
   const dialog = $("dupDialog");
   $("dupMessage").textContent = message;
-  $("dupCost").textContent = quote.total == null ? "Costo desconocido" : `Costo de otra generación: ${money(quote.total, quote.currency)}`;
-  $("dupConfirmBtn").textContent = quote.total == null ? "Generar otro" : `Generar otro · ${money(quote.total, quote.currency)}`;
+  $("dupCost").textContent = quote.credits == null ? "Costo desconocido" : `Costo de otra generación: ${quote.credits} créditos (${money(quote.total, quote.currency)})`;
+  $("dupConfirmBtn").textContent = quote.credits == null ? "Generar otro" : `Generar otro · ${quote.credits} créditos`;
   return new Promise((resolve) => {
     dialog.returnValue = "";
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "confirm"), { once: true });
@@ -370,7 +373,7 @@ async function generateImage(duplicateConfirmed = false) {
     const { job, replay } = await imgApi(
       "POST",
       "/api/jobs",
-      { quoteId: quote.id, imageRevision: imagesState.imageRevision, acknowledgeUnknownCost: quote.acknowledged === true, confirmDuplicate: duplicateConfirmed },
+      { quoteId: quote.id, imageRevision: imagesState.imageRevision, confirmDuplicate: duplicateConfirmed },
       { "Idempotency-Key": idempotencyKey(quote.id) }
     );
     imagesState.quote = null;
@@ -635,7 +638,7 @@ function renderJobs() {
           imgEl("small", { text: shortDate(job.createdAt) })
         ),
         imgEl("p", { text: failureText[job.failureCode] || (job.kind === "video" && videoJobHelp[job.status]) || jobHelp[job.status] || "" }),
-        job.costState === "unconfirmed" ? imgEl("p", { class: "warn-inline", text: "Costo sin confirmar: la reserva sigue retenida." }) : null,
+        job.costState === "unconfirmed" ? imgEl("p", { class: "warn-inline", text: "Costo sin confirmar: revisa el cargo real en el panel de APIMart." }) : null,
         imgEl("div", { class: "job-actions" }, actions, imgEl("button", { type: "button", text: open ? "Ocultar detalle" : "Ver detalle", onclick: () => void toggleJob(job) })),
         open ? imgEl("div", { class: "job-detail", id: `detail-${job.id}` }) : null
       );
@@ -730,7 +733,7 @@ function bindImagesUi() {
   $("galleryMore").addEventListener("click", () => void loadGallery(false));
   $("imgModel").addEventListener("change", () => { imagesState.modelTouched = true; invalidateQuote(); });
   for (const id of ["imgGoal", "imgCount"]) $(id).addEventListener("change", () => { invalidateQuote(); void updateRecommendation(); });
-  for (const id of ["imgPrompt", "imgName", "imgPreset", "imgQuality", "imgResolution", "imgCostCap"]) $(id).addEventListener("input", invalidateQuote);
+  for (const id of ["imgPrompt", "imgName", "imgPreset", "imgQuality", "imgResolution"]) $(id).addEventListener("input", invalidateQuote);
   $("closeImageDialog").addEventListener("click", () => $("imageDialog").close());
   $("resolveForm").addEventListener("submit", (event) => void submitResolve(event));
   $("closeResolveDialog").addEventListener("click", () => $("resolveDialog").close());

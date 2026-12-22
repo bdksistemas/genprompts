@@ -8,8 +8,8 @@ const roleLabel = {
   first_frame: "primer fotograma", last_frame: "último fotograma", reference_image: "imágenes de referencia",
   reference_video: "videos de referencia", reference_audio: "audios de referencia"
 };
-const groups = { frames: ["first_frame", "last_frame"], references: ["reference_image", "reference_video", "reference_audio"] };
-const groupLabel = { frames: "fotogramas", references: "referencias" };
+const groups = { frames: ["first_frame", "last_frame"], references: ["reference_image", "reference_video", "reference_audio"], media: ["reference_video", "reference_audio"] };
+const groupLabel = { frames: "fotogramas", references: "referencias", media: "videos o audios de referencia" };
 const autoReserveSeconds = 30;
 
 function fail(model, problems) {
@@ -101,7 +101,7 @@ function analyzeRefs(model, params, refs) {
   }
   for (const pair of video.exclusive) {
     if (pair.every((name) => groups[name].some((role) => count[role] > 0))) {
-      problems.push(`${model.label} no admite combinar ${pair.map((name) => groupLabel[name]).join(" con ")} (la ficha no lo documenta).`);
+      problems.push(`${model.label} no admite combinar ${pair.map((name) => groupLabel[name]).join(" con ")} (${video.exclusiveSource ?? "la ficha no lo documenta"}).`);
     }
   }
 

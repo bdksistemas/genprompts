@@ -45,7 +45,13 @@ describe("cotización de escena (video)", { skip }, () => {
     assert.equal(quote.lines.length, 2);
   });
 
-  test("sin tarifa activa el costo es desconocido (nunca 0) y la cota fija la reserva", async () => {
+  test("con tarifa, la cotización de video muestra créditos", async () => {
+    const quote = await h.videoQuote(await h.scene(seedance()));
+    assert.equal(quote.total, "0.80");
+    assert.equal(quote.credits, "8.0000");
+  });
+
+  test("sin tarifa activa el costo es desconocido (nunca 0) y no hay reserva", async () => {
     await h.pool.query("UPDATE rates SET active_key = NULL WHERE id = 'rate-sim-seedance-2.5'");
     const scene = await h.scene(seedance());
     const unknown = await h.videoQuote(scene);
@@ -53,8 +59,7 @@ describe("cotización de escena (video)", { skip }, () => {
     assert.equal(unknown.total, null);
     assert.equal(unknown.reserveAmount, null);
     assert.ok(unknown.warnings.some((w) => /desconocido/i.test(w)));
-    const capped = await h.videoQuote(scene, { costCap: "1.50" });
-    assert.equal(capped.reserveAmount, "1.50");
+    assert.equal(unknown.credits, null);
   });
 
   test("parámetro incompatible: 422 y no se crea ninguna cotización", async () => {

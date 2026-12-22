@@ -16,13 +16,24 @@ const full = (model, raw = {}, refs = []) => {
 };
 
 describe("catálogo de video", () => {
-  test("seis perfiles con adaptador y la versión de catálogo nueva", () => {
+  test("siete perfiles con adaptador y la versión de catálogo nueva", () => {
     assert.equal(catalogVersion, "2026-12-18.2");
-    assert.deepEqual(videoModels.map((x) => x.id), ["seedance-2.5", "seedance-2.5-flash", "veo3.1-fast", "veo3.1-quality", "muse-video-2-ext", "kling-v4"]);
-    assert.deepEqual(videoModels.map((x) => x.remoteId), ["seedance-2.5", "seedance-2-5-flash", "veo3.1-fast-official", "veo3.1-quality-official", "muse-video-2-ext", "kling-v4"]);
-    assert.ok(videoModels.every((x) => x.kind === "video" && x.adapter === "apimart-video" && x.status === "enabled" && x.verifiedAt === "2026-12-18"));
+    assert.deepEqual(videoModels.map((x) => x.id), ["seedance-2.5", "seedance-2.5-flash", "seedance-2.6", "veo3.1-fast", "veo3.1-quality", "muse-video-2-ext", "kling-v4"]);
+    assert.deepEqual(videoModels.map((x) => x.remoteId), ["seedance-2.5", "seedance-2-5-flash", "seedance-2-6", "veo3.1-fast-official", "veo3.1-quality-official", "muse-video-2-ext", "kling-v4"]);
+    assert.ok(videoModels.every((x) => x.kind === "video" && x.adapter === "apimart-video" && x.status === "enabled" && /^2026-12-/.test(x.verifiedAt)));
     assert.equal(m("veo3.1-lite").adapter, null); // Lite sigue sin adaptador
     assert.equal(m("seedance-2.5").status, "enabled");
+  });
+
+  test("Seedance 2.6: sin 480p, fotogramas no se combinan con videos/audios pero sí con imágenes de referencia", () => {
+    assert.throws(() => normalizeVideoParams(m("seedance-2.6"), { resolution: "480p" }), { statusCode: 422 });
+    assert.equal(normalizeVideoParams(m("seedance-2.6"), { resolution: "4k" }).resolution, "4k");
+    const adaptive = { aspect: "adaptive" };
+    assert.throws(() => full(m("seedance-2.6"), adaptive, [img("first_frame"), vid(10)]), { statusCode: 422, message: /no admite combinar fotogramas con videos o audios de referencia \(la ficha lo prohíbe\)/ });
+    assert.throws(() => full(m("seedance-2.6"), adaptive, [img("first_frame"), aud(10)]), { statusCode: 422 });
+    assert.doesNotThrow(() => full(m("seedance-2.6"), adaptive, [img("first_frame"), img("reference_image")]));
+    assert.doesNotThrow(() => full(m("seedance-2.6"), {}, [vid(10), aud(10), img("reference_image")]));
+    assert.doesNotThrow(() => full(m("seedance-2.5"), adaptive, [img("first_frame"), vid(10)])); // 2.5 sí lo admite
   });
 
   test("la vista pública incluye el bloque video y producible", () => {

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { catalogVersion, getModel } from "./catalog.mjs";
 import { latestFx } from "./costs.mjs";
+import { creditsOf, creditsText, lastObservedCost } from "./credits.mjs";
 import { createHttpError } from "./http-error.mjs";
 import { formatMoney, fromDb, mul, parseMoney, toDb } from "./money.mjs";
 import { activeRate, canonical, resolveReferences, sha256 } from "./quotes.mjs";
@@ -96,30 +97,30 @@ export async function createVideoQuote(pool, input, { mode, now = new Date(), tt
   }
 
   const rate = await activeRate(pool, mode, model.id);
-  const perSecond = rate?.rule?.perSecond?.[params.resolution];
+  // Tarifa por resolución; con audio o con video de referencia APIMart publica otra ("720p+audio", "720p-input").
+  const table = rate?.rule?.perSecond ?? {};
+  const perSecond = (billable.inputSeconds && table[`${params.resolution}-input`]) || (params.audio && table[`${params.resolution}+audio`]) || table[params.resolution];
   const unit = perSecond == null ? null : parseMoney(String(perSecond));
   const currency = rate?.currency ?? "USD";
   const total = unit === null ? null : unit * BigInt(billable.reservedSeconds);
   const costStatus = unit === null ? "unknown" : rate.source === "manual" ? "manual" : "known";
 
-  let costCap = null;
-  if (input.costCap !== undefined && input.costCap !== null && input.costCap !== "") {
-    try {
-      costCap = parseMoney(String(input.costCap));
-    } catch {
-      throw createHttpError(422, "La cota de costo no es una cantidad válida.");
-    }
-    if (costCap <= 0n) {
-      throw createHttpError(422, "La cota de costo debe ser mayor que cero.");
-    }
-  }
-  const reserve = total ?? costCap;
-  const fx = total === null || currency === "MXN" ? null : await latestFx(pool, currency, "MXN");
+  // Sin tarifa no hay reserva ni tope: APIMart cobra lo que cobre y el cargo real se registra al terminar.
+  const reserve = total;
+  const credits = creditsOf(total);
+  const lastObserved = unit === null
+    ? await lastObservedCost(pool, {
+      mode, modelId: model.id,
+      sameSpecs: (past) => past.resolution === params.resolution && past.billable?.reservedSeconds === billable.reservedSeconds
+    })
+    : null;
+  const fx = (total === null && !lastObserved) || currency === "MXN" ? null : await latestFx(pool, currency, "MXN");
   const totalMxn = fx && total !== null ? mul(total, fromDb(String(fx.rate))) : null;
+  if (lastObserved && fx) lastObserved.mxn = formatMoney(mul(parseMoney(lastObserved.usd), fromDb(String(fx.rate))));
 
   const warnings = [];
   if (mode === "sim") warnings.push("Simulación: el costo es ficticio y no se cobra nada.");
-  if (costStatus === "unknown") warnings.push("Costo desconocido: no hay tarifa para esta resolución. Para reservar hace falta una cota de costo y confirmarlo.");
+  if (costStatus === "unknown") warnings.push("Costo desconocido: no hay tarifa para esta resolución. APIMart lo cobra al generar y el cargo real se registra al terminar.");
   if (costStatus === "manual") warnings.push(`Tarifa manual (evidencia: ${rate.evidence_note ?? "sin nota"}).`);
   if (!model.remoteIdVerified) warnings.push(`El ID remoto "${model.remoteId}" no está verificado con la cuenta.`);
   if (params.duration === model.video.durations.auto) warnings.push("Duración automática: se reservan 30 s (el proveedor cobra lo que realmente dure).");
@@ -154,7 +155,7 @@ export async function createVideoQuote(pool, input, { mode, now = new Date(), tt
       catalogVersion, JSON.stringify({ ...params, billable }), prompt, promptSha256, JSON.stringify(storedRefs), inputHash, contentHash,
       rate?.id ?? null, rate ? JSON.stringify({ id: rate.id, source: rate.source, rule: rate.rule }) : null,
       JSON.stringify(lines), costStatus, total === null ? null : toDb(total), reserve === null ? null : toDb(reserve),
-      currency, costCap === null ? null : toDb(costCap), fx ? String(fx.rate) : null, fx?.source ?? null,
+      currency, null, fx ? String(fx.rate) : null, fx?.source ?? null,
       fx?.as_of ?? null, totalMxn === null ? null : toDb(totalMxn), JSON.stringify(warnings), expiresAt, now
     ]
   );
@@ -176,6 +177,8 @@ export async function createVideoQuote(pool, input, { mode, now = new Date(), tt
     currency,
     total: total === null ? null : formatMoney(total),
     totalMxn: totalMxn === null ? null : formatMoney(totalMxn),
+    credits: creditsText(credits),
+    lastObserved,
     reserveAmount: reserve === null ? null : formatMoney(reserve),
     lines,
     warnings,

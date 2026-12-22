@@ -149,14 +149,11 @@ describe("trabajos de video (proveedor simulado)", { skip }, () => {
     assert.equal(await count("jobs"), 1);
   });
 
-  test("costo desconocido: exige confirmación y cota; con ambas reserva la cota", async () => {
+  test("costo desconocido: el video se genera igual, sin reserva ni cota", async () => {
     await h.pool.query("UPDATE rates SET active_key = NULL WHERE id = 'rate-sim-seedance-2.5'");
-    const scene = await h.scene(seedance());
-    const noCap = await h.videoQuote(scene);
-    await assert.rejects(h.videoJob(noCap, { acknowledgeUnknownCost: true }), { errorCode: "cost_unbounded" });
-    const quote = await h.videoQuote(scene, { costCap: "1.00" });
-    await assert.rejects(h.videoJob(quote), { errorCode: "unknown_cost_unacknowledged" });
-    const { job } = await h.videoJob(quote, { acknowledgeUnknownCost: true });
-    assert.deepEqual(await h.costs(job.id), ["reserve:1.00"]);
+    const quote = await h.videoQuote(await h.scene(seedance()));
+    assert.equal(quote.credits, null);
+    const { job } = await h.videoJob(quote);
+    assert.deepEqual(await h.costs(job.id), []);
   });
 });

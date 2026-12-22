@@ -300,16 +300,13 @@ function renderProdQuote(message, isError = false) {
     return;
   }
   quoteBtn.classList.remove("primary");
-  const unknown = quote.costStatus === "unknown";
   const row = (label, value) => imgEl("div", { class: "quote-row" }, imgEl("dt", { text: label }), imgEl("dd", { text: value }));
   const left = imgEl("p", { class: "quote-expiry" });
-  const generate = imgEl("button", { class: "primary", type: "button", id: "prodGenerateBtn", text: quote.total == null ? "Generar" : `Generar · ${money(quote.total, quote.currency)}`, onclick: () => void generateScene() });
-  const ack = imgEl("input", { type: "checkbox", id: "prodAck" });
-  ack.addEventListener("change", () => { quote.acknowledged = ack.checked; refresh(); });
+  const generate = imgEl("button", { class: "primary", type: "button", id: "prodGenerateBtn", text: quote.credits == null ? "Generar" : `Generar · ${quote.credits} créditos`, onclick: () => void generateScene() });
   function refresh() {
     const seconds = quoteSecondsLeft(quote);
     left.textContent = seconds ? `Vigente ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "La cotización venció. Cotiza de nuevo.";
-    generate.disabled = prodState.generating || !seconds || (unknown && (!ack.checked || quote.reserveAmount == null));
+    generate.disabled = prodState.generating || !seconds;
   }
   putChildren(panel,
     imgEl("div", { class: "result-header" },
@@ -320,14 +317,10 @@ function renderProdQuote(message, isError = false) {
       row("Modelo", `${quote.remoteModelId} (catálogo ${quote.catalogVersion})`),
       row("Parámetros", `${quote.params.duration === -1 ? "duración automática" : `${quote.params.duration} s`} · ${quote.params.resolution} · ${quote.params.aspect} · ${quote.params.audio ? "con audio" : "sin audio"}`),
       quote.lines.map((line) => row(line.label, `${line.quantity} s × ${line.unit == null ? "?" : line.unit} = ${line.subtotal == null ? "desconocido" : `${line.subtotal} ${line.currency}`}`)),
-      row("Total", money(quote.total, quote.currency)),
-      quote.totalMxn ? row("Total en MXN", `$${quote.totalMxn}`) : null,
-      row("Se reservará", quote.reserveAmount == null ? "Nada (falta una cota de costo)" : `${quote.reserveAmount} ${quote.currency}`)
+      costRows(row, quote)
     ),
     left,
     quote.warnings.length ? imgEl("ul", { class: "warn-list" }, quote.warnings.map((text) => imgEl("li", { text }))) : null,
-    unknown && quote.reserveAmount == null ? imgEl("p", { class: "form-error", role: "alert", text: "Sin tarifa conocida: indica una cota de costo arriba y vuelve a cotizar." }) : null,
-    unknown && quote.reserveAmount != null ? imgEl("label", { class: "check-line" }, ack, imgEl("span", { text: `Acepto generar sin conocer el costo exacto; se reservan ${quote.reserveAmount} ${quote.currency}.` })) : null,
     imgEl("details", { class: "will-send" },
       imgEl("summary", { text: "Qué se enviará exactamente" }),
       imgEl("pre", { text: quote.willSend.prompt }),
@@ -352,13 +345,11 @@ async function requestProdQuote(event) {
     if (!(await saveActiveScene({ quiet: true }))) throw new Error("No se pudo guardar la escena antes de cotizar.");
     const quote = await imgApi("POST", "/api/quotes", {
       sceneId: scene.id,
-      sceneRevision: scene.revision,
-      costCap: $("prodCostCap").value.trim() || undefined
+      sceneRevision: scene.revision
     });
     if (currentScene()?.id !== scene.id) return; // llegó tarde: ya se mira otra escena, la cotización no se muestra ni se puede generar
     prodState.quote = quote;
     prodState.quote.sceneId = scene.id;
-    prodState.quote.acknowledged = false;
     renderProdQuote();
   } catch (error) {
     if (currentScene()?.id === scene.id) renderProdQuote(error.message, true); // un error tardío no se pinta en otra escena
@@ -381,7 +372,7 @@ async function generateScene(duplicateConfirmed = false) {
     const { job, replay } = await imgApi(
       "POST",
       "/api/jobs",
-      { quoteId: quote.id, acknowledgeUnknownCost: quote.acknowledged === true, confirmDuplicate: duplicateConfirmed },
+      { quoteId: quote.id, confirmDuplicate: duplicateConfirmed },
       { "Idempotency-Key": idempotencyKey(quote.id) }
     );
     prodState.quote = null;

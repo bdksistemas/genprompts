@@ -74,19 +74,51 @@ describe("trabajos de imagen (proveedor simulado)", { skip }, () => {
     await assert.rejects(h.job(await h.quote(await h.image("b"), { params: { n: 3 } })), { errorCode: "budget_exceeded" });
   });
 
-  test("costo desconocido no es cero: exige confirmar y una cota que se reserva", async () => {
+  test("costo desconocido no es cero ni bloquea: se genera sin reserva ni cota (el cargo real llega al terminar)", async () => {
     await h.pool.query("UPDATE rates SET active_key = NULL, valid_to = UTC_TIMESTAMP(3)");
     const image = await h.image();
-    const quote = await h.quote(image);
+    const quote = await h.quote(image, { costCap: "0.50" }); // la cota ya no existe: se ignora
     assert.equal(quote.costStatus, "unknown");
     assert.equal(quote.total, null);
+    assert.equal(quote.credits, null);
+    assert.equal(quote.reserveAmount, null);
     assert.ok(quote.warnings.some((w) => w.includes("Costo desconocido")));
-    await assert.rejects(h.job(quote), { errorCode: "unknown_cost_unacknowledged" });
-    await assert.rejects(h.job(quote, { acknowledgeUnknownCost: true }), { errorCode: "cost_unbounded" });
+    const { job } = await h.job(quote);
+    assert.deepEqual(await h.costs(job.id), []);
+    assert.equal(await h.run(job.id), "available"); // un trabajo sin reserva completa su ciclo
+  });
 
-    const capped = await h.quote(image, { costCap: "0.50" });
-    const { job } = await h.job(capped, { acknowledgeUnknownCost: true });
-    assert.deepEqual(await h.costs(job.id), ["reserve:0.50"]);
+  test("la cotización muestra créditos (1 crédito = 0.10 USD) además de USD", async () => {
+    const quote = await h.quote(await h.image());
+    assert.equal(quote.total, "0.04");
+    assert.equal(quote.credits, "0.4000");
+  });
+
+  test("el total en MXN sale de la variable USD_MXN cuando no hay tipo de cambio guardado", async () => {
+    const before = process.env.USD_MXN;
+    try {
+      delete process.env.USD_MXN;
+      assert.equal((await h.quote(await h.image("a"))).totalMxn, null);
+      process.env.USD_MXN = "17.5";
+      const quote = await h.quote(await h.image("b"));
+      assert.equal(quote.total, "0.04");
+      assert.equal(quote.totalMxn, "0.70"); // 0.04 × 17.5
+    } finally {
+      if (before === undefined) delete process.env.USD_MXN; else process.env.USD_MXN = before;
+    }
+  });
+
+  test("sin tarifa, la cotización muestra el último costo real observado con las mismas especificaciones", async () => {
+    const first = await h.start("foto");
+    assert.equal(await h.run(first.job.id), "available");
+    await h.pool.query("UPDATE rates SET active_key = NULL, valid_to = UTC_TIMESTAMP(3)");
+    const quote = await h.quote(await h.image("otra"));
+    assert.equal(quote.costStatus, "unknown");
+    assert.ok(quote.lastObserved, "debe haber referencia del trabajo anterior");
+    assert.match(quote.lastObserved.credits, /^\d+\.\d{4}$/);
+    assert.match(quote.lastObserved.usd, /^\d+\.\d{4}$/);
+    const other = await h.quote(await h.image("otra más"), { params: { resolution: "4k" } });
+    assert.equal(other.lastObserved, null, "otra resolución no se parece");
   });
 
   test("una cotización se invalida si cambia la imagen, vence o cambia el catálogo", async () => {
@@ -152,14 +184,14 @@ describe("trabajos de imagen (proveedor simulado)", { skip }, () => {
     assert.deepEqual(await h.costs(expired.id), ["reserve:0.04", "release:0.04"]);
 
     const image = await h.image("modo");
-    const live = await h.quote(image, { costCap: "0.50" }, { mode: "live", unverifiedOk: ["gpt-image-2-official"] });
-    const { job } = await h.job(live, { acknowledgeUnknownCost: true }, { mode: "live" });
+    const live = await h.quote(image, {}, { mode: "live", unverifiedOk: ["gpt-image-2-official"] });
+    const { job } = await h.job(live, {}, { mode: "live" });
     await h.worker().drain();
     assert.equal((await h.row("jobs", job.id)).failure_code, "mode_mismatch");
     assert.equal(h.provider.calls.submit, 0);
   });
 
   test("las directivas [[sim:]] no se admiten al cotizar en modo real", async () => {
-    await assert.rejects(h.quote(await h.image("[[sim:ok]] hola"), { costCap: "1" }, { mode: "live", unverifiedOk: ["gpt-image-2-official"] }), { statusCode: 422, message: /sim:/ });
+    await assert.rejects(h.quote(await h.image("[[sim:ok]] hola"), {}, { mode: "live", unverifiedOk: ["gpt-image-2-official"] }), { statusCode: 422, message: /sim:/ });
   });
 });

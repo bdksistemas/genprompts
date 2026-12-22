@@ -33,7 +33,7 @@ export const models = [
     kind: "image",
     provider: "apimart",
     remoteId: "gpt-image-2-official",
-    remoteIdVerified: false, // el documento de requisitos decía "gpt-image-2"; la ficha usa "-official". Confirmar en la cuenta.
+    remoteIdVerified: true, // verificado con saldo real 2026-12-19 (Tarea 12): "gpt-image-2-official" genera y se liquida.
     livePermitted: true, // único modelo con adaptador y transporte real (Etapa 1 real); el resto se niega en modo live
     status: "enabled",
     adapter: "apimart-image",

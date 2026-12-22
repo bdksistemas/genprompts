@@ -27,11 +27,11 @@ describe("revisión crítica de trabajos de video", { skip }, () => {
     assert.equal(next.job.status, "queued");
   });
 
-  test("una cota de costo en cero no reserva nada: se rechaza", async () => {
+  test("una cota de costo enviada por un cliente viejo se ignora: no reserva ni rechaza", async () => {
     await h.pool.query("UPDATE rates SET active_key = NULL WHERE id = 'rate-sim-seedance-2.5'");
-    await assert.rejects(h.videoQuote(await h.scene(seedance()), { costCap: "0" }), { statusCode: 422, message: /mayor que cero/ });
+    assert.equal((await h.videoQuote(await h.scene(seedance()), { costCap: "0" })).reserveAmount, null);
     await h.pool.query("UPDATE rates SET active_key = NULL WHERE id = 'rate-sim-gpt-image-2'");
-    await assert.rejects(h.quote(await h.image(), { costCap: "0.00" }), { statusCode: 422, message: /mayor que cero/ });
+    assert.equal((await h.quote(await h.image(), { costCap: "0.00" })).reserveAmount, null);
   });
 
   test("completada sin salidas: se guarda el cuerpo, pide atención y «recuperar» vuelve a consultar sin reenviar ni cobrar dos veces", async () => {

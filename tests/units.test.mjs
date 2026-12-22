@@ -41,7 +41,7 @@ describe("catálogo y recomendador", () => {
     assert.equal(recommend({ kind: "image", needs: { references: 20 } }).recommended, null);
 
     const video = recommend({ kind: "video", goal: "short_clip" });
-    assert.equal(video.ranked.length, 6); // Etapa 2: seis perfiles de video con adaptador
+    assert.equal(video.ranked.length, 7); // Etapa 2: siete perfiles de video con adaptador
     assert.ok(video.ranked.every((item) => item.score === 1)); // sin evaluar: el recomendador por reglas no inventa preferencias
     assert.deepEqual(video.excluded.map((item) => item.id), ["veo3.1-lite"]); // Lite sigue sin adaptador
     assert.ok(video.excluded[0].reasons[0].includes("adaptador"));
