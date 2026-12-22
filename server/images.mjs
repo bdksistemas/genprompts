@@ -1,3 +1,4 @@
+import { chargesByJob } from "./credits.mjs";
 import { createHttpError } from "./http-error.mjs";
 
 const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
@@ -45,12 +46,14 @@ export async function listImages(pool, { brandId, projectId, limit = 24, before 
         WHERE v.image_id IN (?) ORDER BY v.created_at DESC, v.id`,
       [page.map((row) => row.id)]
     );
+    const charges = await chargesByJob(pool, [...new Set(variants.map((row) => row.job_id).filter(Boolean))]);
     for (const row of variants) {
       const list = variantsByImage.get(row.image_id) ?? [];
       list.push({
         id: row.id,
         assetId: row.asset_id,
         jobId: row.job_id,
+        cost: charges.get(row.job_id)?.perUnit ?? null,
         simulated: Boolean(row.is_simulated),
         favorite: Boolean(row.favorite),
         approvedAt: iso(row.approved_at),

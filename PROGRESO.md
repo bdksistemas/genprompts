@@ -4,12 +4,38 @@ Fecha: 2026-08-08
 
 > Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
 
-## 2026-12-22 · Tipo de cambio USD→MXN en Configuración (sin commit)
+## 2026-12-22 (noche) · Costo real por generación mostrado (SIN commit)
+
+- **Verificado en la base del servidor (solo lectura):** «AVATAR Hombre» (`task_01MAFYY7G41D52DS4N7BBNQMB4`) quedó `charged`: `remote_credits` 0.02968 → cargo 0.002968 USD (créditos × 0.1) = 0.05936 MXN (fx 20). Un solo asiento `charge`, sin reserva (sin tarifa live) y sin `unconfirmed`. **Falta que el usuario lo compare con el movimiento en el panel de APIMart** (debe decir 0.0297 créditos). El otro trabajo live (`6bde43ec…`) falló por `mode_mismatch` sin enviar: sin cargo.
+- `mode_mismatch_hold` en el log (22:46:21, 4 s tras `accepted`) y `remote_completed` a las 22:48:53: el trabajo esperó ~2.5 min en espera antes de completarse; no afectó el cobro. Causa no investigada (probable: hold del worker por redespliegue/cambio de modo).
+- `chargesByJob` (`server/credits.mjs`): suma los asientos `charge` del libro (USD) → `{credits, usd, mxn, perUnit}`; MXN null si algún asiento no tiene tipo de cambio. `getJob` y `listJobs` devuelven `charge`; `listImages` pone `cost` (por imagen = total ÷ salidas) en cada variante.
+- UI (`public/images.js`): detalle de Actividad dice «Cargo real: N créditos ≈ X USD ≈ $Y MXN» (la reserva solo si existe, ya no «null USD»); la tarjeta de la galería lo muestra bajo la imagen (no en variantes simuladas). CSS `.variant-cost`.
+- Prueba nueva en `tests/live-cost.test.mjs`; 268/268, check 79 archivos. Revisado en navegador con la base local (trabajos reales de la validación del 12-19): galería y detalle muestran créditos + USD (sin MXN porque la local no tiene tipo de cambio).
+- No se ve en el servidor hasta redesplegar (push). El video usa el mismo `charge` en Actividad; su tarjeta en Producción no se tocó.
+
+## 2026-12-22 · Despliegue en Dokploy HECHO (fase 1, modo simulado; commit 14df56c)
+
+- App «Creative Studio Interno» en Dokploy, `https://creativestudio.bdksuite.com` (DNS: A `creativestudio` → 45.90.108.195; el comodín `*.bdksuite.com` ya apuntaba ahí). Origen GitHub `bdksistemas/genprompts`, rama `main`, build **Dockerfile** (`node:22-slim`, `npm ci --omit=dev`, usuario `node`, `HEALTHCHECK` a `/api/health`). Dominio: puerto de contenedor 3000, HTTPS Let's Encrypt. Réplicas: 1 (worker en proceso, limitador en memoria).
+- Volumen Docker `creative-studio-data` montado en `/data`; la imagen fija `MEDIA_ROOT=/data/media`. Verificado: imagen simulada generada, sigue tras redespliegue.
+- Variables (Environment): `NODE_ENV=production`, `APP_USERNAME`, `APP_PASSWORD`, `APP_ORIGIN=https://creativestudio.bdksuite.com`, `DB_*`, `TRUSTED_PROXY=1`, `ENABLE_LIVE_GENERATION=false`, `ANTHROPIC_API_KEY`. `NODE_ENV=production` es obligatorio: sin él `HOST` queda en 127.0.0.1 y el proxy no llega. `APP_ORIGIN` debe coincidir con el dominio o todo POST/PUT da 403.
+- **`DB_HOST` = host interno del servicio MySQL en Dokploy**, no `localhost`/`127.0.0.1` (dentro del contenedor apunta a sí mismo: `ECONNREFUSED`, bucle de reinicios con `Exited (1)`). Los logs de contenedores terminados no salen en el visor de Dokploy: leerlos con `docker service logs <servicio>` en la terminal del servidor.
+- `/api/health` se atiende **antes** de la autenticación (`server.mjs`) para que la sonda del contenedor no reciba 401; solo devuelve `{ok:true}` si la base contesta. Se borró `.github/workflows/deploy.yml` (VPS viejo). `.dockerignore` deja fuera `.env`, `data`, `certs`, `tests`, `docs`, `*.md`.
+- Tras un redespliegue el navegador no aceptó la contraseña hasta usar ventana de incógnito (credenciales Basic guardadas); causa no confirmada. Evitar `$`, `#`, comillas y espacios en `APP_PASSWORD` dentro de Dokploy (pueden alterarse).
+- Hecho en la app: tipo de cambio fijado (20 MXN/USD, confirmar el valor del día), marca «Mi Zona Comercial» y proyecto de prueba, imagen simulada. 267/267 pruebas antes del commit.
+- Fase 2 (imagen real) HECHA en Dokploy con `ENABLE_LIVE_GENERATION=true`, `APIMART_API_KEY` (clave dedicada), `APIMART_COST_UNIT=credits`, `APIMART_CREDIT_USD=0.1`, `APIMART_RESULT_HOSTS=getapib.org`. Trigger «On Push» se queda (decisión del usuario). **Pendiente: prueba real de video (Seedance 2.6, 720p, saldo bajo).** Lía sin probar con clave real; si da 400, quitar `fallbacks`/cabecera beta en `askClaude`; la Console ya lista Opus/Sonnet 5.6 y la app solo permite 5.5 (`allowedModels` en `server.mjs`).
+
+- Fase 2 en curso (2026-12-22 tarde): modo real activado en Dokploy con clave APIMart dedicada; cotización de imagen muestra «Precio por imagen: Desconocido» (esperado: sin tarifa `live` de imagen, solo `lastObserved`). Se mantiene Trigger Type «On Push» (decisión del usuario: cada push redespliega).
+- **Imagen real HECHA en el servidor (2026-12-22, 4:46 p. m.):** `gpt-image-2-official`, 9:16, 1k, auto → 864×1536, descargada y visible. Un primer intento falló con `mode_mismatch` (trabajo creado en modo simulado justo antes del redespliegue a modo real): no se envió ni se cobró nada; tras recargar (F5) y re-cotizar funcionó. Regla: tras cambiar de modo, recargar la página y volver a cotizar.
+- **[HECHO en código, ver sección de arriba; falta push y comparar con el panel] Pendiente #1 (pedido del usuario 2026-12-22): mostrar el costo real de cada generación.** Tras la imagen real, **Actividad** (detalle del trabajo, `public/images.js` ~línea 662) solo muestra «Reserva: null USD» y la **galería** no muestra costo. Debe verse, en el detalle del trabajo **y en la tarjeta de la galería**, el cargo real en créditos + USD + MXN (como el panel de APIMart). Primero verificar si el costo se registró: `tasks.remote_credits`/`remote_cost` del trabajo «AVATAR Hombre» (tarea `task_01MAFYY7G41D52DS4N7BBNQMB4`), el asiento en el libro de costos (`server/costs.mjs`, `settleRemoteCost` en `server/worker.mjs` ~295) y `cost_state` (`charged` o `unconfirmed`); comparar con el movimiento en el panel de APIMart (la comprobación de costo de la fase 2 quedó SIN hacer). Con `APIMART_COST_UNIT=credits` el costo sale de `credits_cost × 0.1`. El adaptador lee `credits_cost` en `server/adapters/apimart-image.mjs` ~110. Sin tarifa `live` de imagen la reserva es `null` (esperado).
+- Detalle del log de ese trabajo: aparece un evento `mode_mismatch_hold` a las 4:46 p. m. antes de `available`; no impidió el resultado, revisarlo con el costo.
+- **Bug de UI pendiente (reportado 2026-12-22):** en el panel de Lía los textos de los mensajes se amontonan/superponen (burbujas y listas encimadas, captura del usuario); revisar CSS del chat (altura, overflow, posición) en `public/styles.css`. Lía sí responde con la clave real de Claude.
+
+## 2026-12-22 · Tipo de cambio USD→MXN en Configuración (commit e8d9306)
 
 - Botón **Configuración** (pie del menú lateral) abre un diálogo para fijar pesos por dólar (acepta coma; 1–500, hasta 6 decimales). Se guarda en `fx_rates` (solo inserciones, fuente «Configuración (manual)»); `GET/PUT /api/settings/usd-mxn` en `server/routes.mjs`, `getUsdMxn`/`setUsdMxn` en `server/costs.mjs`.
 - Las cotizaciones nuevas usan el último valor; las ya hechas conservan el suyo. `USD_MXN` del `.env` queda solo como respaldo si la base no tiene ninguno: **ya no hace falta fijarlo en Dokploy**.
 - Pruebas: `tests/fx-settings.test.mjs`; 267/267. Revisado en navegador (valor inválido, guardado, persistencia).
-- Pendiente: fijar el valor del día en el servidor desde Configuración, desplegar.
+- Hecho el 2026-12-22: valor fijado en el servidor desde Configuración y app desplegada (ver arriba).
 
 ## 2026-12-21 (noche) · Servidor al día (commit 49bb866, sin push)
 

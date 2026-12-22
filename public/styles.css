@@ -1328,6 +1328,11 @@ textarea:focus {
   margin-top: 4px;
 }
 
+.variant-cost {
+  color: var(--muted);
+  flex-basis: 100%;
+}
+
 .icon-toggle {
   background: none;
   border: 0;

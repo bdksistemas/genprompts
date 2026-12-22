@@ -80,6 +80,8 @@ function costRows(row, quote) {
   }
   return rows;
 }
+// Cargo real de un trabajo o de una imagen ({credits, usd, mxn}), como el panel de APIMart. Sin cargo registrado: null.
+const chargeText = (charge) => (charge ? `${charge.credits} créditos ≈ ${charge.usd} USD${charge.mxn ? ` ≈ ${charge.mxn} MXN` : ""}` : null);
 const shortDate = (iso) => (iso ? new Date(iso).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "");
 
 // ---------- carga ----------
@@ -449,6 +451,7 @@ function variantFigure(image, variant) {
     variant.simulated ? imgEl("span", { class: "badge badge-sim", text: "SIMULADO" }) : null,
     variant.approvedAt ? imgEl("span", { class: "badge badge-ok", text: "Aprobada" }) : null,
     imgEl("figcaption", {}, favorite, imgEl("span", { text: `${variant.width}×${variant.height}` }),
+      variant.cost && !variant.simulated ? imgEl("small", { class: "variant-cost", text: chargeText(variant.cost) }) : null,
       imgEl("a", { href: `/api/assets/${encodeURIComponent(variant.assetId)}/download`, text: "Descargar" })
     )
   );
@@ -659,7 +662,8 @@ async function fillJobDetail(id) {
     const box = $(`detail-${id}`);
     if (!box) return;
     box.replaceChildren(
-      imgEl("p", { text: `Reserva: ${job.reserve} ${job.currency} · Modelo: ${job.model?.remoteId}` }),
+      imgEl("p", { text: `Modelo: ${job.model?.remoteId}${job.reserve != null ? ` · Reserva: ${job.reserve} ${job.currency}` : ""}` }),
+      imgEl("p", { class: "job-cost", text: chargeText(job.charge) ? `Cargo real: ${chargeText(job.charge)}` : "Cargo real: aún sin registrar" }),
       ...job.tasks.map((task) => imgEl("p", {},
         imgEl("span", { text: `Tarea ${task.index + 1}: ${task.status}` }),
         task.remoteTaskId ? imgEl("span", {}, " · ID ", imgEl("code", { text: task.remoteTaskId }), imgEl("button", { type: "button", text: "Copiar", onclick: () => navigator.clipboard?.writeText(task.remoteTaskId) })) : imgEl("span", { text: " · sin ID remoto" }),

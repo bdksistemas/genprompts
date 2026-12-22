@@ -1,6 +1,8 @@
 import "./helpers/no-network.mjs";
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { listImages } from "../server/images.mjs";
+import { getJob } from "../server/jobs.mjs";
 import { skip } from "./helpers/db.mjs";
 import { harness } from "./helpers/harness.mjs";
 
@@ -74,5 +76,14 @@ describe("costo remoto por unidad", { skip }, () => {
     assert.equal(row.cost_state, "unconfirmed");
     assert.equal(row.attention, 1);
     assert.deepEqual(await h.costs(job.id), ["reserve:0.04"]);
+  });
+
+  test("el cargo real sale en el detalle del trabajo y en la variante de la galería (créditos, USD, sin MXN si no hay tipo de cambio)", async () => {
+    const { job } = await runWith(withUnit("usd"), "café");
+    const expected = { credits: "0.4000", usd: "0.0400", mxn: null };
+    const detail = await getJob(h.pool, job.id);
+    assert.deepEqual({ credits: detail.charge.credits, usd: detail.charge.usd, mxn: detail.charge.mxn }, expected);
+    const [image] = (await listImages(h.pool, { brandId: "b1" })).images;
+    assert.deepEqual(image.variants[0].cost, expected);
   });
 });

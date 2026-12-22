@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { catalogVersion, getModel } from "./catalog.mjs";
 import { addCost, budgetFor, committed, periodKey, releaseReserve, settleCharge } from "./costs.mjs";
+import { chargesByJob } from "./credits.mjs";
 import { createHttpError } from "./http-error.mjs";
 import { formatMoney, fromDb, parseMoney } from "./money.mjs";
 import { parseTask } from "./adapters/apimart-image.mjs";
@@ -256,7 +257,8 @@ export async function listJobs(pool, { status, brandId, imageId, sceneId, limit 
     [...args, size + 1]
   );
   const page = rows.slice(0, size);
-  return { jobs: page.map((row) => toJob(row)), nextBefore: rows.length > size ? iso(page[page.length - 1].created_at) : null };
+  const charges = await chargesByJob(pool, page.map((row) => row.id));
+  return { jobs: page.map((row) => toJob(row, { charge: charges.get(row.id) ?? null })), nextBefore: rows.length > size ? iso(page[page.length - 1].created_at) : null };
 }
 
 export async function getJob(pool, id) {
@@ -274,7 +276,9 @@ export async function getJob(pool, id) {
   );
   const [events] = await pool.query("SELECT type, from_status, to_status, actor, detail, created_at FROM job_events WHERE job_id = ? ORDER BY id DESC LIMIT 50", [id]);
   const snapshot = parse(rows[0].snapshot, {});
+  const charge = (await chargesByJob(pool, [id])).get(id) ?? null;
   return toJob(rows[0], {
+    charge,
     prompt: snapshot.prompt,
     model: snapshot.model,
     params: snapshot.params,
