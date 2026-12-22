@@ -639,6 +639,12 @@ const server = createServer((request, response) => {
     return;
   }
 
+  // Sonda del contenedor/proxy: antes de autenticar. Solo responde {ok:true} si la base contesta.
+  if (pathname === "/api/health" && request.method === "GET") {
+    void handleHealth(response);
+    return;
+  }
+
   if (!isAuthorized(request)) {
     if (limiter("auth_fail", clientKey(request))) {
       sendText(response, 429, "Demasiados intentos. Espera un minuto.");
@@ -654,11 +660,6 @@ const server = createServer((request, response) => {
       (request.method === "POST" && pathname === "/api/jobs" && limiter("spend", clientKey(request))))
   ) {
     sendJson(response, 429, { error: "Demasiadas solicitudes. Intenta de nuevo en un minuto." });
-    return;
-  }
-
-  if (pathname === "/api/health" && request.method === "GET") {
-    void handleHealth(response);
     return;
   }
 
