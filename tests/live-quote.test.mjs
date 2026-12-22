@@ -76,6 +76,7 @@ describe("cotización en modo live", { skip }, () => {
   test("el catálogo público informa qué modelos admiten modo real", () => {
     const byId = Object.fromEntries(publicModels().map((model) => [model.id, model]));
     assert.equal(byId["gpt-image-2"].livePermitted, true);
-    assert.ok(publicModels("video").every((model) => model.livePermitted === false));
+    // Solo Seedance 2.6 tiene transporte real de video (prueba con saldo bajo); los demás siguen negados.
+    assert.deepEqual(publicModels("video").filter((model) => model.livePermitted).map((model) => model.id), ["seedance-2.6"]);
   });
 });

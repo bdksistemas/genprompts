@@ -214,7 +214,7 @@ export function createWorker({ pool, provider, storage, clock = { now: () => new
     let reply = null;
     let outcome;
     try {
-      reply = await withTimeout(provider.submit(body, { idempotencyKey: job.id }), cfg.postTimeoutMs);
+      reply = await withTimeout(provider.submit(body, model.kind === "video" ? { idempotencyKey: job.id, path: "/v1/videos/generations" } : { idempotencyKey: job.id }), cfg.postTimeoutMs);
       outcome = adapter.parseSubmit(reply.httpStatus, reply.bodyText);
     } catch (error) {
       if (error instanceof Crash) {

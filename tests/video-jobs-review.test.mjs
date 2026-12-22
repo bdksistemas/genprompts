@@ -27,6 +27,16 @@ describe("revisión crítica de trabajos de video", { skip }, () => {
     assert.equal(next.job.status, "queued");
   });
 
+  test("el worker envía los trabajos de video a /v1/videos/generations y los de imagen a la ruta por omisión", async () => {
+    const paths = [];
+    const spy = { ...h.provider, submit: (body, ctx) => { paths.push(ctx.path); return h.provider.submit(body, ctx); } };
+    const video = await h.startVideo(seedance());
+    await h.run(video.job.id, { worker: h.worker({ provider: spy }) });
+    const image = await h.start("café");
+    await h.run(image.job.id, { worker: h.worker({ provider: spy }) });
+    assert.deepEqual(paths, ["/v1/videos/generations", undefined]); // imagen: sin path, la ruta por omisión del proveedor
+  });
+
   test("una cota de costo enviada por un cliente viejo se ignora: no reserva ni rechaza", async () => {
     await h.pool.query("UPDATE rates SET active_key = NULL WHERE id = 'rate-sim-seedance-2.5'");
     assert.equal((await h.videoQuote(await h.scene(seedance()), { costCap: "0" })).reserveAmount, null);

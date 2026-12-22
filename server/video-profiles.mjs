@@ -113,6 +113,7 @@ export const videoModels = [
     label: "Seedance 2.6",
     remoteId: "seedance-2-6", // la ficha: el nombre con punto "seedance-2.6" no es compatible
     verifiedAt: "2026-12-21",
+    livePermitted: true, // único video con transporte real habilitado (prueba con saldo bajo 2026-12-22); el ID sigue sin verificar
     promptStyle: "seedance",
     payload: "seedance",
     docUrl: `${docs}/seedance-2-6/generation.md`,

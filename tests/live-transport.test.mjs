@@ -41,6 +41,12 @@ test("submit: POST con Bearer, Idempotency-Key y el cuerpo JSON tal cual", async
   assert.equal(provider.calls.submit, 1);
 });
 
+test("submit: con ctx.path (video) usa esa ruta y no la de imágenes", async () => {
+  const { fake, provider } = await setup();
+  await provider.submit({ model: "seedance-2-6", prompt: "un gato" }, { path: "/v1/videos/generations" });
+  assert.equal(fake.calls[0].url, "/v1/videos/generations");
+});
+
 test("submit: sin Idempotency-Key no manda la cabecera", async () => {
   const { fake, provider } = await setup();
   await provider.submit(body);

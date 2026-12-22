@@ -4,6 +4,12 @@ Fecha: 2026-08-08
 
 > Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
 
+## 2026-12-22 (noche) · Video real: habilitado Seedance 2.6 para la prueba (SIN commit)
+
+- **Hueco encontrado antes de gastar:** el proveedor real enviaba TODO a `/v1/images/generations` y el worker no pasaba otra ruta; además `livePermitted` era false en todos los videos (cotizar en live daba 422). Arreglado: el worker manda los trabajos de video a `/v1/videos/generations` (`ctx.path`; imagen sin cambio) y solo `seedance-2.6` tiene `livePermitted: true` (`server/video-profiles.mjs`). `remoteIdVerified` sigue false hasta que la prueba funcione (en video solo avisa).
+- Pruebas nuevas (ruta de video en worker y en proveedor, catálogo); 270/270, check 79 archivos.
+- **Sin verificar con APIMart real:** respuesta de creación de video (se asume `data[0].task_id` como en imagen), host del CDN del video (si no es `getapib.org`, el trabajo queda `partial` con el cargo hecho: añadir el host a `APIMART_RESULT_HOSTS` y pulsar «Recuperar»), tamaño del archivo (`maxVideoDownloadBytes`). Costo esperado Seedance 2.6 720p, 4 s: 2.5272 × 4 = 10.11 créditos ≈ 1.01 USD (sin referencias; se liquida por tokens reales).
+
 ## 2026-12-22 (noche) · Costo real por generación mostrado (SIN commit)
 
 - **Verificado en la base del servidor (solo lectura):** «AVATAR Hombre» (`task_01MAFYY7G41D52DS4N7BBNQMB4`) quedó `charged`: `remote_credits` 0.02968 → cargo 0.002968 USD (créditos × 0.1) = 0.05936 MXN (fx 20). Un solo asiento `charge`, sin reserva (sin tarifa live) y sin `unconfirmed`. **Falta que el usuario lo compare con el movimiento en el panel de APIMart** (debe decir 0.0297 créditos). El otro trabajo live (`6bde43ec…`) falló por `mode_mismatch` sin enviar: sin cargo.
