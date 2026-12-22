@@ -1,7 +1,7 @@
 import { pipeline } from "node:stream/promises";
 import { contentDisposition, getAsset, listAssets, safeFileName, uploadAsset } from "./assets.mjs";
 import { goals, publicModels, recommend } from "./catalog.mjs";
-import { costSummary, listBudgets, saveBudget, setManualRate } from "./costs.mjs";
+import { costSummary, getUsdMxn, listBudgets, saveBudget, setManualRate, setUsdMxn } from "./costs.mjs";
 import { recommendModels } from "./director.mjs";
 import { createHttpError } from "./http-error.mjs";
 import { listImages, listPresets, savePreset, saveVariant } from "./images.mjs";
@@ -227,6 +227,14 @@ export function createRoutes({ pool, storage, provider, readJson, sendJson, send
         if (!brandId) throw createHttpError(400, 'Falta "brandId".');
         sendJson(response, 200, { summary: await costSummary(pool, { brandId, projectId: searchParams.get("projectId") || undefined }) });
       })(request, response);
+      return true;
+    }
+    if (method === "GET" && pathname === "/api/settings/usd-mxn") {
+      await guard(async () => sendJson(response, 200, { usdMxn: await getUsdMxn(pool) }))(request, response);
+      return true;
+    }
+    if (method === "PUT" && pathname === "/api/settings/usd-mxn") {
+      await guard(async () => sendJson(response, 200, { usdMxn: await setUsdMxn(pool, await readJson(request)) }))(request, response);
       return true;
     }
     if (method === "GET" && pathname === "/api/budgets") {

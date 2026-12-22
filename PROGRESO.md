@@ -4,7 +4,19 @@ Fecha: 2026-08-08
 
 > Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
 
-## 2026-12-21 (tarde) · Seedance 2.6 agregado (sin commit)
+## 2026-12-22 · Tipo de cambio USD→MXN en Configuración (sin commit)
+
+- Botón **Configuración** (pie del menú lateral) abre un diálogo para fijar pesos por dólar (acepta coma; 1–500, hasta 6 decimales). Se guarda en `fx_rates` (solo inserciones, fuente «Configuración (manual)»); `GET/PUT /api/settings/usd-mxn` en `server/routes.mjs`, `getUsdMxn`/`setUsdMxn` en `server/costs.mjs`.
+- Las cotizaciones nuevas usan el último valor; las ya hechas conservan el suyo. `USD_MXN` del `.env` queda solo como respaldo si la base no tiene ninguno: **ya no hace falta fijarlo en Dokploy**.
+- Pruebas: `tests/fx-settings.test.mjs`; 267/267. Revisado en navegador (valor inválido, guardado, persistencia).
+- Pendiente: fijar el valor del día en el servidor desde Configuración, desplegar.
+
+## 2026-12-21 (noche) · Servidor al día (commit 49bb866, sin push)
+
+- Respaldo previo: `data/backups/bdkcreative_studio_int-pre-007-009-2026-12-22.sql` (21 tablas, no está en Git). Migraciones **007, 008 y 009 aplicadas** en el servidor; `npm run load-rates` cargó las tarifas `live` Oro de los 7 modelos de video. Verificado: sin migraciones pendientes, topes `live` con `strict = 0`, `ENABLE_LIVE_GENERATION=false` (no se gasta saldo).
+- Pendiente: fijar `USD_MXN`, desplegar en Dokploy, prueba real de video con saldo bajo (2.6 mínimo 720p).
+
+## 2026-12-21 (tarde) · Seedance 2.6 agregado (commit 49bb866)
 
 - Perfil `seedance-2.6` (remoto `seedance-2-6`; el nombre con punto no lo acepta la API) en `server/video-profiles.mjs`, leído de `docs.apimart.ai/es/api-reference/videos/seedance-2-6/generation.md` el 2026-12-21: 720p/1080p/4k (sin 480p), 4–30 s o -1, 30 imágenes / 10 videos / 10 audios, sin borrador. Diferencia con 2.5: **fotogramas no se combinan con videos ni audios de referencia** (sí con imágenes) → grupo `media` en `video-rules.mjs` y `exclusiveSource` en el perfil.
 - Tarifas Oro en `server/video-rates.mjs` (720p 2.5272, 1080p 6.2208, 4k 10.1088 créditos/s; `-input` 1.512 / 3.7424 / 6.2208). Migración **009** = tarifa simulada. Se liquida por tokens reales como 2.5.

@@ -386,6 +386,18 @@ textarea:focus {
   padding: 4px 12px 20px;
 }
 
+.nav-foot {
+  border-top: 1px solid var(--nav-line);
+  padding: 12px;
+}
+
+.nav-foot button {
+  background: transparent;
+  border-color: var(--nav-line);
+  color: var(--nav-ink);
+  width: 100%;
+}
+
 .nav-empty {
   color: var(--nav-muted);
   padding: 12px 8px;

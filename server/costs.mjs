@@ -23,6 +23,21 @@ export async function latestFx(db, from, to) {
   return manual > 0 ? { rate: String(manual), source: "env USD_MXN", as_of: new Date() } : null;
 }
 
+// Tipo de cambio USD→MXN que el operador cambia a diario desde Configuración. Solo inserciones: cada cotización guarda el que usó.
+export async function getUsdMxn(db) {
+  const fx = await latestFx(db, "USD", "MXN");
+  return fx ? { rate: String(fx.rate).replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, ""), source: fx.source, asOf: new Date(fx.as_of).toISOString() } : null;
+}
+
+export async function setUsdMxn(db, body, now = new Date()) {
+  const text = String(body?.rate ?? "").trim().replace(",", ".");
+  if (!/^\d{1,3}(\.\d{1,6})?$/.test(text) || Number(text) < 1 || Number(text) > 500) {
+    throw Object.assign(new Error('El tipo de cambio debe ser un número entre 1 y 500 (pesos por dólar), por ejemplo 17.35.'), { statusCode: 422 });
+  }
+  await db.query("INSERT INTO fx_rates (from_currency, to_currency, rate, source, as_of) VALUES ('USD', 'MXN', ?, 'Configuración (manual)', ?)", [text, now]);
+  return getUsdMxn(db);
+}
+
 // INSERT idempotente por dedupe_key. Devuelve false si ya existía.
 export async function addCost(db, job, { kind, amountMicros, currency, source, evidence = null, dedupeKey, providerTaskId = null, now }) {
   const fx = currency === "MXN" ? null : await latestFx(db, currency, "MXN");

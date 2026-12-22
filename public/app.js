@@ -955,6 +955,36 @@ function openBrandDialog(brand) {
   $("brandName").focus();
 }
 
+async function openSettingsDialog() {
+  $("fxInfo").textContent = "";
+  $("settingsDialog").showModal();
+  try {
+    const { usdMxn } = await imgApi("GET", "/api/settings/usd-mxn");
+    $("fxRate").value = usdMxn?.rate ?? "";
+    $("fxInfo").textContent = usdMxn
+      ? `Vigente: ${usdMxn.rate} · ${usdMxn.source} · ${new Date(usdMxn.asOf).toLocaleString("es-MX")}`
+      : "Aún no hay tipo de cambio: las cotizaciones no mostrarán pesos.";
+  } catch (error) {
+    $("fxInfo").textContent = error instanceof Error ? error.message : "No se pudo leer el tipo de cambio.";
+  }
+  $("fxRate").focus();
+}
+
+async function saveUsdMxn(event) {
+  event.preventDefault();
+  const button = event.submitter;
+  if (button) button.disabled = true;
+  try {
+    const { usdMxn } = await imgApi("PUT", "/api/settings/usd-mxn", { rate: $("fxRate").value });
+    $("settingsDialog").close();
+    setStatus(`Tipo de cambio guardado: ${usdMxn.rate} MXN por USD.`);
+  } catch (error) {
+    $("fxInfo").textContent = error instanceof Error ? error.message : "No se pudo guardar el tipo de cambio.";
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 async function saveBrand(event) {
   event.preventDefault();
   const button = event.submitter;
@@ -2149,6 +2179,9 @@ async function init() {
     $("projectsDialog").close();
   });
   $("newBrandBtn").addEventListener("click", () => openBrandDialog(null));
+  $("settingsBtn").addEventListener("click", openSettingsDialog);
+  $("closeSettingsBtn").addEventListener("click", () => $("settingsDialog").close());
+  $("fxForm").addEventListener("submit", saveUsdMxn);
   $("editBrandBtn").addEventListener("click", () => openBrandDialog(currentBrand()));
   $("closeBrandBtn").addEventListener("click", () => {
     $("brandDialog").close();
