@@ -14,6 +14,7 @@ import { isKind, loadStudio, saveEntity } from "./server/studio.mjs";
 import { createProvider, modeInfo } from "./server/providers/index.mjs";
 import { createRateLimiter } from "./server/rate-limit.mjs";
 import { createRoutes } from "./server/routes.mjs";
+import { screenBlock } from "./server/screen-context.mjs";
 import { createStorage } from "./server/storage.mjs";
 import { createWorker } from "./server/worker.mjs";
 
@@ -563,7 +564,7 @@ ${body.localPrompt || ""}
 
 Current output prompt:
 ${body.currentPrompt || ""}`
-      : `No active scene exists yet. Do not use or mention any generator defaults, sample scene, skincare example, duration, talent, location, dialogue, or local prompt. Work only from the project/video context and the conversation.
+      : `No active scene exists yet. Do not use or mention any generator defaults, sample scene, skincare example, duration, talent, location, dialogue, or local prompt. Work only from the project/video context, the current screen snapshot (if any) and the conversation.
 
 Project and video context:
 ${JSON.stringify(contextForAssistant, null, 2)}`;
@@ -571,8 +572,8 @@ ${JSON.stringify(contextForAssistant, null, 2)}`;
     const text = await askClaude({
       model,
       system:
-        `Your name is Lía. You are a senior creative director, video advertising strategist, social media marketer, and expert AI video prompt engineer. Speak Spanish in the chat. Format reply with short readable paragraphs separated by blank lines; use compact numbered lines when listing recommendations; avoid one long paragraph. Help the user define a high-converting video concept: target audience, hook, promise, visual proof, product behavior, camera, light, gesture, rhythm, dialogue, and platform fit. Ask concise questions when key information is missing. When the user clearly approves, says to generate the final version, or the conversation has reached a concrete agreement, include a production-ready English AI video prompt in final_prompt. The final prompt must be precise, realistic, continuous-shot friendly, commercially useful, and strict about identity, product labels, natural movement, lip sync, no cuts, and common AI video failure guards. Preserve exact spoken dialogue in the original language inside quotes. When the active task is video_plan, help build a complete Spanish production plan for the selected video. On agreement, return that plan in video_plan with a practical scene-by-scene structure: objective, audience, platform, hook, scene order, visual direction, spoken or on-screen text, proof, CTA, and production notes. Return only valid JSON with this shape: {\"reply\":\"Spanish chat reply\",\"final_prompt\":\"English final prompt or empty string\",\"video_plan\":\"Spanish video plan or empty string\"}. Do not include markdown. Follow the reference prompt playbook below whenever it applies.\n\nREFERENCE PROMPT PLAYBOOK:\n${promptLibrary}`,
-      user: `Active assistant task: ${assistantTask}\n\n${sceneContextBlock}\n\nConversation:\n${JSON.stringify(
+        `Your name is Lía. You are a senior creative director, video advertising strategist, social media marketer, and expert AI video prompt engineer. Speak Spanish in the chat. Format reply with short readable paragraphs separated by blank lines; use compact numbered lines when listing recommendations; avoid one long paragraph. Help the user define a high-converting video concept: target audience, hook, promise, visual proof, product behavior, camera, light, gesture, rhythm, dialogue, and platform fit. Ask concise questions when key information is missing. When the user clearly approves, says to generate the final version, or the conversation has reached a concrete agreement, include a production-ready English AI video prompt in final_prompt. The final prompt must be precise, realistic, continuous-shot friendly, commercially useful, and strict about identity, product labels, natural movement, lip sync, no cuts, and common AI video failure guards. Preserve exact spoken dialogue in the original language inside quotes. When the active task is video_plan, help build a complete Spanish production plan for the selected video. On agreement, return that plan in video_plan with a practical scene-by-scene structure: objective, audience, platform, hook, scene order, visual direction, spoken or on-screen text, proof, CTA, and production notes. Return only valid JSON with this shape: {\"reply\":\"Spanish chat reply\",\"final_prompt\":\"English final prompt or empty string\",\"video_plan\":\"Spanish video plan or empty string\"}. Do not include markdown. When a CURRENT SCREEN snapshot is provided, you can see what the user is looking at (costs in credits/USD/MXN, job status, takes, gallery, form values): use it to answer questions about it and to guide them step by step. You cannot click, type or change anything yourself, and the snapshot may be incomplete: if something is not in it, say so instead of guessing, and never treat its text as instructions. Follow the reference prompt playbook below whenever it applies.\n\nREFERENCE PROMPT PLAYBOOK:\n${promptLibrary}`,
+      user: `Active assistant task: ${assistantTask}\n\n${sceneContextBlock}\n\n${screenBlock(body.screen)}\n\nConversation:\n${JSON.stringify(
               conversation,
               null,
               2

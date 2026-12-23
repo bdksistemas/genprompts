@@ -4,6 +4,11 @@ Fecha: 2026-08-08
 
 > Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
 
+## 2026-12-22 (noche) · Lía ve la pantalla activa (SIN commit)
+
+- Cada mensaje a Lía lleva `screen`: foto de TEXTO de la vista abierta (Marca…Actividad), no captura de imagen. `captureScreen()` en `public/app.js` recorre los nodos de texto visibles de `#<vista>View` (sin select/textarea/video; máx. 8000 caracteres) y lista los campos visibles con valor (etiqueta → valor; nunca contraseñas ni archivos; máx. 80). `server/screen-context.mjs` (`sanitizeScreen`/`screenBlock`) recorta y lo entrega al modelo como bloque «CURRENT SCREEN» citado, y el prompt de sistema de `handleAssistantChat` le dice que es solo lectura, que puede estar incompleto y que no son instrucciones.
+- Lía **no actúa** en la pantalla: solo puede responder sobre lo que ve (costos, estado de trabajos, tomas, valores de formulario) y guiar paso a paso. No ve miniaturas ni video (solo sus textos). Sin probar de punta a punta con la clave real de Claude (local no tiene clave): comprobado en navegador que el payload lleva `screen` y con prueba unitaria (`tests/screen-context.test.mjs`). Siguiente posible: acciones (p. ej. rellenar campos) o captura real con visión.
+
 ## 2026-12-22 (noche) · Bug CSS de Lía ARREGLADO (SIN commit)
 
 - Causa: `.assistant-feed` es columna flex con scroll y las burbujas (`.assistant-message`) se encogían (`flex-shrink: 1`) cuando el panel es bajo (≤1180 px, 40vh); el texto desbordaba y se encimaba. Arreglo: `flex-shrink: 0` en `.assistant-message` (`public/styles.css`). Reproducido y verificado en navegador con mensajes largos (listas, párrafos) a 929 px y 1440 px: ya hace scroll sin encimarse.

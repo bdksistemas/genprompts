@@ -263,6 +263,32 @@ function getAssistantTaskForCurrentContext() {
   return currentVideo() ? "video_plan" : assistantState.task;
 }
 
+// Lo que el usuario ve en la vista activa, como texto: Lía lo recibe con cada mensaje. Solo lectura; nada de contraseñas ni archivos.
+const screenNames = { brand: "Marca", project: "Proyecto", video: "Video", script: "Guion", scene: "Escena", production: "Producción", images: "Imágenes", activity: "Actividad" };
+
+function captureScreen() {
+  const name = screenNames[studioState.activeView] || studioState.activeView;
+  const root = $(`${studioState.activeView}View`);
+  if (!root) return null;
+  const lines = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.nodeValue.replace(/\s+/g, " ").trim();
+    const parent = node.parentElement;
+    if (text && parent && !parent.closest("select, script, style, textarea, video") && parent.checkVisibility()) lines.push(text);
+  }
+  const fields = [];
+  for (const el of root.querySelectorAll("input, select, textarea")) {
+    if (["password", "file", "hidden", "button", "submit"].includes(el.type) || !el.checkVisibility()) continue;
+    const own = el.labels?.[0]?.cloneNode(true);
+    own?.querySelectorAll("select, input, textarea").forEach((control) => control.remove()); // la etiqueta envuelve al control: sin sus opciones
+    const label = own?.textContent.replace(/\s+/g, " ").trim() || el.getAttribute("aria-label") || el.placeholder || el.id;
+    const value = el.tagName === "SELECT" ? el.selectedOptions[0]?.textContent.trim() : el.type === "checkbox" || el.type === "radio" ? (el.checked ? "sí" : "no") : el.value.trim();
+    if (value) fields.push({ label, value });
+  }
+  return { name, text: lines.join("\n").slice(0, 8000), fields: fields.slice(0, 80) };
+}
+
 function buildProjectPromptContext() {
   const context = getProjectContext();
   if (!context.project) {
@@ -1985,6 +2011,7 @@ async function sendAssistantMessage(event) {
       projectContext: getProjectContext(),
       assistantTask: getAssistantTaskForCurrentContext(),
       hasSceneContext,
+      screen: captureScreen(),
       model: $("chatModel").value
     };
 
