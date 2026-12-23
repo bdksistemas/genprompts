@@ -4,7 +4,12 @@ Fecha: 2026-08-08
 
 > Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
 
-## 2026-12-22 (noche) · Video real: habilitado Seedance 2.6 para la prueba (SIN commit)
+## 2026-12-22 (noche) · Video real HECHO con Seedance 2.6 (commit f06d9f2 + cambios sin commit)
+
+- **Prueba real OK (5 s, 720p, 9:16 adaptive, con audio):** envío a `/v1/videos/generations`, tarea `task_01MAG2EATGGYHJ05YXA7KG69FQ`, completada y descargada (toma de 5.1 s visible y reproducible). Cotizó 12.636 créditos (1.2636 USD); cargo real **12.7413 créditos ≈ 1.2741 USD ≈ 25.48 MXN** (por tokens reales, 0.8 % sobre la reserva → evento informativo `cost_overrun`). Falta comparar con el panel de APIMart. El host del CDN del video estaba permitido (no hizo falta tocar `APIMART_RESULT_HOSTS`). `remoteIdVerified: true` para `seedance-2.6`.
+- **Cambio de esta tanda (sin commit):** la tarjeta de cada toma en Producción muestra «Costo real» (`take.cost` = cargo del trabajo; `listTakes` usa `chargesByJob`). 271/271.
+- **Hallazgo — trabajador «sim» ajeno:** el worker `w-daeb372b` (modo `sim`, latido vivo) comparte la base del servidor y es quien escribe `mode_mismatch_hold` en los trabajos live (y causó el `mode_mismatch` del primer intento, no el redespliegue). Es un proceso local (`npm start` con `DB_*` del servidor y `ENABLE_LIVE_GENERATION=false`). Solo retrasa/falla trabajos `queued` antes de enviar (sin cobro) pero puede estorbar: cerrarlo o apuntarlo a la base local.
+- Antes de la prueba: habilitado Seedance 2.6 en live (SIN commit entonces):
 
 - **Hueco encontrado antes de gastar:** el proveedor real enviaba TODO a `/v1/images/generations` y el worker no pasaba otra ruta; además `livePermitted` era false en todos los videos (cotizar en live daba 422). Arreglado: el worker manda los trabajos de video a `/v1/videos/generations` (`ctx.path`; imagen sin cambio) y solo `seedance-2.6` tiene `livePermitted: true` (`server/video-profiles.mjs`). `remoteIdVerified` sigue false hasta que la prueba funcione (en video solo avisa).
 - Pruebas nuevas (ruta de video en worker y en proveedor, catálogo); 270/270, check 79 archivos.

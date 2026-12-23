@@ -1,3 +1,4 @@
+import { chargesByJob } from "./credits.mjs";
 import { createHttpError } from "./http-error.mjs";
 import { sceneContentHash } from "./video-quotes.mjs";
 
@@ -5,11 +6,12 @@ const idPattern = /^[A-Za-z0-9_-]{1,100}$/;
 const parse = (value, fallback = null) => (typeof value === "string" ? JSON.parse(value) : (value ?? fallback));
 const iso = (date) => (date ? new Date(date).toISOString() : null);
 
-function toTake(row, currentHash) {
+function toTake(row, currentHash, charge = null) {
   return {
     id: row.id,
     assetId: row.asset_id,
     jobId: row.job_id,
+    cost: charge?.perUnit ?? null,
     modelId: row.model_id,
     params: parse(row.params, {}),
     createdAt: iso(row.created_at),
@@ -39,7 +41,8 @@ export async function listTakes(pool, sceneId) {
   }
   const [rows] = await pool.query(`${select} WHERE t.scene_id = ? ORDER BY t.created_at DESC, t.id DESC`, [sceneId]);
   const hash = rows.length ? await sceneContentHash(pool, scenes[0]) : null;
-  return { takes: rows.map((row) => toTake(row, hash)) };
+  const charges = await chargesByJob(pool, [...new Set(rows.map((row) => row.job_id).filter(Boolean))]);
+  return { takes: rows.map((row) => toTake(row, hash, charges.get(row.job_id))) };
 }
 
 // A lo más una toma aprobada por escena. Se serializa bloqueando las tomas de la escena.

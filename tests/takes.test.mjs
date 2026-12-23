@@ -34,6 +34,15 @@ describe("tomas de una escena", { skip }, () => {
     assert.equal(take.params.duration, 8);
   });
 
+  test("cada toma lleva el cargo real de su trabajo (créditos, USD)", async () => {
+    const scene = await h.scene(seedance());
+    const job = await generate(scene);
+    const [take] = await takesOf(scene);
+    const [[charge]] = await h.pool.query("SELECT amount FROM cost_entries WHERE job_id = ? AND kind = 'charge'", [job.id]);
+    assert.equal(take.cost.usd, Number(charge.amount).toFixed(4));
+    assert.match(take.cost.credits, /^\d+\.\d{4}$/);
+  });
+
   test("aprobar es exclusivo por escena y una toma nueva no toca la aprobada", async () => {
     const scene = await h.scene(seedance());
     await generate(scene);

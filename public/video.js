@@ -450,6 +450,7 @@ function takeCard(take, index) {
     imgEl("p", { class: "take-meta", text: [
       `Toma ${index}`, model?.label || take.modelId, take.params?.resolution, take.durationMs ? `${(take.durationMs / 1000).toFixed(1)} s` : "", shortDate(take.createdAt)
     ].filter(Boolean).join(" · ") }),
+    take.cost && !take.simulated ? imgEl("p", { class: "variant-cost", text: `Costo real: ${chargeText(take.cost)}` }) : null,
     imgEl("div", { class: "take-actions" }, approve, compare, imgEl("a", { href: `/api/assets/${encodeURIComponent(take.assetId)}/download`, text: "Descargar" }))
   );
 }
