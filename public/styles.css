@@ -981,6 +981,20 @@ textarea:focus {
   border-color: var(--red);
 }
 
+.assistant-composer .check-line {
+  align-items: center;
+  color: var(--nav-muted);
+  margin: 10px 0;
+}
+
+.assistant-composer .check-line input {
+  accent-color: var(--red);
+  flex: none;
+  height: 17px;
+  min-height: 17px;
+  width: 17px;
+}
+
 .assistant-composer button {
   width: 100%;
 }

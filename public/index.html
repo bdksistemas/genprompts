@@ -8,7 +8,7 @@
       content="Generador de prompts en ingles para videos con Seedance, Veo, Kling, Runway, Pika y otros modelos."
     />
     <title>BDK Creative Studio</title>
-    <link rel="stylesheet" href="/styles.css?v=20261218-vid1" />
+    <link rel="stylesheet" href="/styles.css?v=20261222-vision" />
   </head>
   <body>
     <div class="app-shell">
@@ -569,6 +569,10 @@
               placeholder="Ej. Quiero un anuncio UGC para una crema facial premium, tono natural y muy vendible."
             ></textarea>
           </label>
+          <label class="check-line">
+            <input checked id="assistantVision" type="checkbox" />
+            <span>Que Lía vea mi pantalla (usa más tokens)</span>
+          </label>
           <button class="primary" id="assistantSendBtn" type="submit">
             Enviar a Lía
           </button>
@@ -777,9 +781,10 @@
       </form>
     </dialog>
 
+    <script src="/vendor/modern-screenshot.js?v=4.7.0"></script>
     <script src="/crop.js?v=20261218-img"></script>
     <script src="/images.js?v=20261219-vid2"></script>
     <script src="/video.js?v=20261219-vid2"></script>
-    <script src="/app.js?v=20261219-vid2"></script>
+    <script src="/app.js?v=20261222-vision2"></script>
   </body>
 </html>

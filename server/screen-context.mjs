@@ -28,3 +28,23 @@ ${clean.text}
 ${fields}
 </screen_fields>`;
 }
+
+// Captura de imagen de la pantalla (data URL del navegador). Dato no confiable: solo JPEG/PNG reales y con tope; si no cumple se ignora y Lía sigue solo con el texto.
+const maxImageBase64 = 700_000; // ~525 KB; un JPEG de 1280 px a calidad 0.7 ronda 150-400 KB
+const imageMagic = { "image/jpeg": "ffd8ff", "image/png": "89504e47" };
+
+export function sanitizeScreenImage(dataUrl) {
+  const match = /^data:(image\/jpeg|image\/png);base64,([A-Za-z0-9+/]+={0,2})$/.exec(typeof dataUrl === "string" ? dataUrl : "");
+  if (!match || match[2].length > maxImageBase64) {
+    return null;
+  }
+  const [, mediaType, data] = match;
+  return Buffer.from(data.slice(0, 16), "base64").toString("hex").startsWith(imageMagic[mediaType]) ? { mediaType, data } : null;
+}
+
+// Contenido del mensaje de usuario para la API: texto solo, o imagen + texto.
+export function userContent(text, image) {
+  return image
+    ? [{ type: "image", source: { type: "base64", media_type: image.mediaType, data: image.data } }, { type: "text", text }]
+    : text;
+}

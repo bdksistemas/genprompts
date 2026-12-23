@@ -289,6 +289,31 @@ function captureScreen() {
   return { name, text: lines.join("\n").slice(0, 8000), fields: fields.slice(0, 80) };
 }
 
+// Captura de la vista activa como JPEG para que Lía vea miniaturas, video y diseño; se suma al texto. Si falla o está apagada, Lía sigue solo con el texto.
+async function captureScreenImage() {
+  const root = $(`${studioState.activeView}View`);
+  if (!$("assistantVision").checked || !root || !window.modernScreenshot) return null;
+  const width = root.clientWidth;
+  const height = root.scrollHeight;
+  if (!width || !height) return null;
+  const scale = Math.min(1, 1280 / width, 2600 / height);
+  try {
+    for (const quality of [0.7, 0.5, 0.35]) {
+      const dataUrl = await window.modernScreenshot.domToJpeg(root, {
+        scale,
+        quality,
+        backgroundColor: "#ffffff",
+        font: false, // embeber fuentes inserta un <style> en línea y la CSP lo bloquea; la captura usa la tipografía de respaldo
+        filter: (node) => !node.matches?.('input[type="password"], input[type="file"]')
+      });
+      if (dataUrl.length <= 690000) return dataUrl; // el servidor rechaza más de ~700 KB
+    }
+  } catch (error) {
+    console.warn("No se pudo capturar la pantalla para Lía:", error);
+  }
+  return null;
+}
+
 function buildProjectPromptContext() {
   const context = getProjectContext();
   if (!context.project) {
@@ -2012,6 +2037,7 @@ async function sendAssistantMessage(event) {
       assistantTask: getAssistantTaskForCurrentContext(),
       hasSceneContext,
       screen: captureScreen(),
+      screenImage: await captureScreenImage(),
       model: $("chatModel").value
     };
 
@@ -2175,6 +2201,8 @@ async function init() {
     void configureSceneWithAi();
   });
   $("assistantForm").addEventListener("submit", sendAssistantMessage);
+  $("assistantVision").checked = localStorage.getItem("liaVision") !== "off";
+  $("assistantVision").addEventListener("change", (event) => localStorage.setItem("liaVision", event.target.checked ? "on" : "off"));
   $("assistantInput").addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.isComposing) {
       return;
