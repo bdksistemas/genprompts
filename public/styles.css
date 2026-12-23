@@ -914,6 +914,7 @@ textarea:focus {
 
 .assistant-message {
   border-radius: 12px;
+  flex-shrink: 0; /* el feed es columna con scroll: sin esto las burbujas se encogen y el texto se encima */
   max-width: 92%;
   padding: 10px 13px;
 }

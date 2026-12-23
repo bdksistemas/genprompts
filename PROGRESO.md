@@ -4,6 +4,10 @@ Fecha: 2026-08-08
 
 > Proyecto movido a D:\FUENTES-WEB\PROYECTOS\CREATIVE-STUDIO (2026-12-18).
 
+## 2026-12-22 (noche) · Bug CSS de Lía ARREGLADO (SIN commit)
+
+- Causa: `.assistant-feed` es columna flex con scroll y las burbujas (`.assistant-message`) se encogían (`flex-shrink: 1`) cuando el panel es bajo (≤1180 px, 40vh); el texto desbordaba y se encimaba. Arreglo: `flex-shrink: 0` en `.assistant-message` (`public/styles.css`). Reproducido y verificado en navegador con mensajes largos (listas, párrafos) a 929 px y 1440 px: ya hace scroll sin encimarse.
+
 ## 2026-12-22 (noche) · Video real HECHO con Seedance 2.6 (commit f06d9f2 + cambios sin commit)
 
 - **Prueba real OK (5 s, 720p, 9:16 adaptive, con audio):** envío a `/v1/videos/generations`, tarea `task_01MAG2EATGGYHJ05YXA7KG69FQ`, completada y descargada (toma de 5.1 s visible y reproducible). Cotizó 12.636 créditos (1.2636 USD); cargo real **12.7413 créditos ≈ 1.2741 USD ≈ 25.48 MXN** (por tokens reales, 0.8 % sobre la reserva → evento informativo `cost_overrun`). Falta comparar con el panel de APIMart. El host del CDN del video estaba permitido (no hizo falta tocar `APIMART_RESULT_HOSTS`). `remoteIdVerified: true` para `seedance-2.6`.
